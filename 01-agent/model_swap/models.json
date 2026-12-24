@@ -9,6 +9,5 @@
     {"spec": "bedrock/us.amazon.nova-2-lite-v1:0", "label": "Amazon Nova 2 Lite (Bedrock, managed)", "kind": "managed"},
     {"spec": "bedrock/openai.gpt-oss-120b-1:0", "label": "gpt-oss-120b open weights (Bedrock, managed)", "kind": "managed"},
     {"spec": "ollama/qwen3:4b", "label": "Qwen3 4B (Ollama, open weights)", "kind": "local"},
-    {"spec": "ollama/lfm3:1.7b", "label": "LFM3 1.7B (Ollama, open weights)", "kind": "local"}
   ]
 }
