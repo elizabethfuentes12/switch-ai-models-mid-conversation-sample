@@ -130,7 +130,18 @@ switch: `gpt-5.1 → qwen3 · 14 messages of context kept`.
 ```
 
 - **Open source track** uses only open-source software, plus hosted APIs with a free tier
-  (Gemini, Groq, OpenRouter, Mistral). Open-weights models run in Ollama.
+  (Gemini, Groq, OpenRouter, Mistral). Open-weights models run in Ollama. Four run levels,
+  all on the same code:
+  - **Level 0, native + Strands Box (default, no Docker):** `uv run` for the app, the Ollama,
+    agentgateway and Jaeger binaries, and the agent process under `box run` with a `box.toml`
+    and a Dogwood `policy.dw` that allow only the pack files, the Ollama and gateway ports and
+    the API hosts. Box brokers credentials: the agent sees a placeholder key and Box injects
+    the real one at egress, so the process never holds a secret. Box is a developer preview;
+    the README says so.
+  - Level 1, Docker Compose, for machines with Docker (Docker secrets).
+  - Level 2, Kubernetes manifests with Kustomize overlays (`local` for kind/k3s, `cluster`).
+  - Level 3, OpenTofu module (Terraform is BUSL-licensed, not open source): a VM on Oracle
+    Cloud Always Free whose cloud-init runs level 0; variables marked `sensitive`.
 - **AWS track** uses only AWS services for infrastructure: no FastAPI, no Docker, code-based
   deploys (zip built with `uv`, Python 3.13). Models: hosted APIs through Secrets Manager,
   Bedrock managed models, and the self-hosted open-weights model from stack 03. Bedrock
@@ -199,14 +210,18 @@ Each phase lists deliverables and its gate. A phase is done when the gate passes
 - `open-source/server.py`: FastAPI, WebSocket with the typed event protocol (`token`,
   `tool_call`, `tool_result`, `model_switched`, `memory_injected`, `metrics`), endpoints for
   model allowlist, agent mode, tools and skills listing.
-- `open-source/docker-compose.yml` with profiles `ollama`, `gateway`, `mem0`, `otel`; Docker
-  secrets; `Dockerfile` (python:3.13-slim, non-root, multi-arch).
+- Level 0: `open-source/native/` with a `Procfile`-style runner (`uv run`, Ollama, agentgateway,
+  Jaeger binaries), `box.toml` and `policy.dw` for Strands Box, credentials brokered by Box.
+- Level 1: `open-source/docker-compose.yml` with profiles `ollama`, `gateway`, `mem0`, `otel`;
+  Docker secrets; `Dockerfile` (python:3.13-slim, non-root, multi-arch).
+- Level 2: `open-source/k8s/` Kustomize base and overlays, validated with `kubeconform`.
+- Level 3: `open-source/tofu/` OpenTofu module for an Oracle Cloud Always Free VM; `tofu validate`.
 - `open-source/gateway/agentgateway.yaml`: three MCP servers multiplexed, one policy per tool.
-- Gate: Compose up without profiles; chat over WebSocket; switch between two real models;
-  tools and skills listed from the live agent; `docker inspect` shows no key in env; Jaeger
-  trace with two `gen_ai.request.model` values when `otel` profile is on. Ollama path
-  validated by the repository owner on a machine with Ollama (not available in the build
-  sandbox).
+- Gate: level 0 runs end to end in the build sandbox (no Docker there): chat over WebSocket,
+  switch between an OpenAI model and Qwen3 on Ollama (CPU), tools and skills listed from the
+  live agent, Box decision log shows the denied egress, Jaeger trace with two
+  `gen_ai.request.model` values. Compose files validated by schema and run by the owner on a
+  Docker host; `kubeconform` and `tofu validate` clean.
 
 ### Phase 3: web
 
@@ -292,7 +307,8 @@ Each phase lists deliverables and its gate. A phase is done when the gate passes
 - The names "builder" and "toolbox" do not appear in the harness code or docs as agent
   types; they are used here as UI labels for the `tools` and `skills` extension axes. Align
   if the owner has a source for them.
-- Default open-weights model: Qwen3 (8B on vLLM, `qwen3` on Ollama) unless the owner prefers
-  another.
-- What cannot be verified in the build sandbox: Ollama runs, AWS deploys (role lacks Bedrock
-  and AgentCore permissions), GPU inference. These are handed to the owner with scripts.
+- Default open-weights model: Qwen3; the size tested in the build sandbox is the one the CPU
+  there can run (`qwen3:1.7b` or `qwen3:4b`), 8B on vLLM in AWS.
+- Verified live in the build sandbox: OpenAI only (the other API providers are declared in the
+  registry and marked unverified), Ollama on CPU. Not verifiable there: Docker, AWS deploys
+  until the owner provides `MODEL_SWAP_AWS_*` secrets, GPU inference.
