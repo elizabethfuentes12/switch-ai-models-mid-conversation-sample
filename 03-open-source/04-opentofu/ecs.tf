@@ -61,7 +61,21 @@ resource "aws_ecs_task_definition" "this" {
   volume { name = "tmp-proxy" }
   volume { name = "tmp-ollama" }
 
+  # Fargate creates the volumes owned by root, so a non-root container cannot write to them until
+  # init-tmp makes them world-writable with the sticky bit, like /tmp.
   container_definitions = jsonencode([
+    merge(local.common, {
+      name      = "init-tmp"
+      image     = "${local.registry}:${var.proxy_tag}" # any image with a shell: reuse the proxy one
+      user      = "0"
+      essential = false
+      command   = ["sh", "-c", "chmod 1777 /v/app /v/proxy /v/ollama"]
+      mountPoints = [
+        { sourceVolume = "tmp-app", containerPath = "/v/app" },
+        { sourceVolume = "tmp-proxy", containerPath = "/v/proxy" },
+        { sourceVolume = "tmp-ollama", containerPath = "/v/ollama" },
+      ]
+    }),
     merge(local.common, {
       name         = "proxy"
       image        = "${local.registry}:${var.proxy_tag}"
@@ -70,7 +84,7 @@ resource "aws_ecs_task_definition" "this" {
       environment  = [{ name = "AUTH_USER", value = "agent" }]
       secrets      = [{ name = "AUTH_HASH", valueFrom = "${local.secret_auth}:AUTH_HASH::" }]
       mountPoints  = [{ sourceVolume = "tmp-proxy", containerPath = "/tmp" }]
-      dependsOn    = [{ containerName = "app", condition = "HEALTHY" }]
+      dependsOn    = [{ containerName = "app", condition = "HEALTHY" }, { containerName = "init-tmp", condition = "SUCCESS" }]
     }),
     merge(local.common, {
       name  = "app"
@@ -92,6 +106,7 @@ resource "aws_ecs_task_definition" "this" {
       dependsOn = [
         { containerName = "ollama", condition = "HEALTHY" },
         { containerName = "jaeger", condition = "START" },
+        { containerName = "init-tmp", condition = "SUCCESS" },
       ]
       healthCheck = {
         command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ping', timeout=3)"]
@@ -106,6 +121,7 @@ resource "aws_ecs_task_definition" "this" {
       image       = "${local.registry}:${var.ollama_tag}"
       user        = "10002"
       mountPoints = [{ sourceVolume = "tmp-ollama", containerPath = "/tmp" }]
+      dependsOn   = [{ containerName = "init-tmp", condition = "SUCCESS" }]
       healthCheck = {
         command     = ["CMD", "ollama", "list"]
         interval    = 15
