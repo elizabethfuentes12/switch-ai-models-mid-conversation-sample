@@ -1,8 +1,11 @@
 """Adding a tool file or a skill folder changes the agent with no code change."""
 
 import shutil
+import tomllib
+from datetime import date
 from pathlib import Path
 
+import pytest
 from conftest import collect
 from model_swap.agent import build_agent, pack_dir
 
@@ -70,3 +73,50 @@ async def test_new_skill_folder_is_offered_to_the_model(fakes, monkeypatch, tmp_
     await collect("b1", "what should I pack?", "builder", A)
     prompt = fakes[A].seen_system_prompts[0]
     assert "packing-list" in prompt and "budget-check" in prompt and "trip-itinerary" in prompt
+
+
+def pack_copy(monkeypatch, tmp_path):
+    pack = tmp_path / "pack"
+    shutil.copytree(TRAVEL, pack)
+    monkeypatch.setenv("AGENT_PACK_DIR", str(pack))
+    return pack
+
+
+def tool_file(name: str, tool_name: str) -> str:
+    return f"from strands import tool\n\n@tool\ndef {tool_name}(x: str) -> str:\n    '{name}'\n    return x\n"
+
+
+@pytest.mark.parametrize("mode", ["toolbox", "sdk"])
+def test_private_helper_module_is_ignored_and_importable_by_a_tool(fakes, monkeypatch, tmp_path, mode):
+    pack = pack_copy(monkeypatch, tmp_path)
+    (pack / "tools" / "_helpers.py").write_text("VALUE = 'ok'\n")
+    (pack / "tools" / "uses_helper.py").write_text(
+        "from strands import tool\nfrom _helpers import VALUE\n\n@tool\n"
+        "def uses_helper(x: str) -> str:\n    'Return VALUE.'\n    return VALUE\n"
+    )
+    assert "uses_helper" in tool_names(build_agent(mode, A, "h1"))
+
+
+def test_public_file_without_a_tool_names_the_file(fakes, monkeypatch, tmp_path):
+    pack = pack_copy(monkeypatch, tmp_path)
+    (pack / "tools" / "helpers.py").write_text("VALUE = 1\n")
+    with pytest.raises(ValueError, match="helpers.py"):
+        build_agent("toolbox", A, "h2")
+
+
+@pytest.mark.parametrize("mode", ["toolbox", "sdk"])
+def test_duplicate_tool_names_across_files_raise(fakes, monkeypatch, tmp_path, mode):
+    pack = pack_copy(monkeypatch, tmp_path)
+    (pack / "tools" / "zdup.py").write_text(tool_file("again", "get_weather"))
+    with pytest.raises(ValueError, match=r"get_weather.*travel\.py.*zdup\.py"):
+        build_agent(mode, A, "d1")
+
+
+def test_pack_tool_named_like_a_harness_builtin_raises(fakes, monkeypatch, tmp_path):
+    monkeypatch.setenv("MEMORY_STORE", "memory")
+    pack = pack_copy(monkeypatch, tmp_path)
+    (pack / "tools" / "mine.py").write_text(tool_file("mine", "search_memory"))
+    with pytest.raises(ValueError, match="search_memory"):
+        build_agent("toolbox", A, "d2")
+
+

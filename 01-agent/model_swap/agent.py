@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 
 from strands import Agent
+from strands.tools.loader import load_tools_from_file_path
 from strands_harness import create_harness
 
 from .registry import build_model
@@ -34,8 +35,31 @@ def pack_dir() -> Path:
     return Path(custom) if custom else _PACKS / os.environ.get("AGENT_PACK", "travel")
 
 
-def _tool_files(pack: Path) -> list[str]:
-    return [str(path) for path in sorted((pack / "tools").glob("*.py"))]
+def _pack_tools(pack: Path) -> list:
+    """Load the pack's ``tools/*.py`` as tool objects, in file-name order.
+
+    The SDK's string form (``Agent(tools=["path.py"])``) loads every file, so a helper module
+    breaks the build, and it replaces a duplicate name silently. Loading with the SDK's own
+    ``load_tools_from_file_path`` and passing the objects keeps the loader and fixes both:
+    files starting with ``_`` are private helpers (a tool may import them), and a duplicate name
+    raises here because a bare ``Agent`` replaces it silently (``create_harness`` raises, but its
+    message does not name the files).
+    """
+    tools: list = []
+    owner: dict[str, str] = {}
+    for path in sorted((pack / "tools").glob("[!_]*.py")):
+        try:
+            loaded = load_tools_from_file_path(str(path))
+        except AttributeError as error:  # the loader names the module, not the file
+            raise ValueError(f"{path}: {error}") from error
+        for tool in loaded:
+            if tool.tool_name in owner:
+                raise ValueError(
+                    f"tool {tool.tool_name!r} is defined in {owner[tool.tool_name]} and {path.name}"
+                )
+            owner[tool.tool_name] = path.name
+            tools.append(tool)
+    return tools
 
 
 def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
@@ -51,7 +75,7 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
         return create_harness(
             **common,
             instructions=instructions,
-            tools=_tool_files(pack),
+            tools=_pack_tools(pack),
             builtin_tools=[],
             skills=False,
             memory=memory_option(),
@@ -66,7 +90,7 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
         )
     return Agent(
         model=model,
-        tools=_tool_files(pack),
+        tools=_pack_tools(pack),
         system_prompt=instructions,
         session_manager=common["session"],
         callback_handler=None,
