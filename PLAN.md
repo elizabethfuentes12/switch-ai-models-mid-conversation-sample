@@ -1,6 +1,7 @@
 # Implementation plan
 
-Design, justifications and diagrams live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). This
+Design, justifications and diagrams live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the pack
+(tools and skills) is detailed in [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md). This
 file is the ordered work list with a verification gate per phase. A phase is done when its gate
 passes, the README or docs say what changed, and `AGENTS.md` is current.
 
@@ -41,7 +42,8 @@ Gate: gitleaks clean.
 - Gate: `pytest` green; real run shows a switch between two models with the same
   `agent.messages`, per-model tokens and cost, tools called in Toolbox mode, a skill loaded in
   Builder mode; adding a new tool file and a new skill folder changes behavior without code
-  changes.
+  changes. This gate is backed by [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md) section 6 (worked
+  examples with real output).
 
 ### 2. Open-source plan and its server (`03-open-source/`)
 - `server/`: FastAPI adapter (`/invocations` SSE, `/ping`, model and agent
@@ -49,6 +51,8 @@ Gate: gitleaks clean.
 - `01-native-box/`: native run with Strands Box (`box.toml`, `policy.dw`), Ollama for the
   open-weights model.
 - `02-docker-compose/`: app + Ollama, Docker secrets.
+- Packaging the pack: it is not inside the wheel, so each image copies the pack folder and sets
+  `AGENT_PACK_DIR` ([design](docs/TOOLS-AND-SKILLS.md#5-the-pack-per-architecture)).
 - Gate: server runs; switch between an OpenAI model and a local Ollama model; tools and skills
   listed from the live agent; no key visible to the browser or in the process listing.
 
@@ -65,11 +69,14 @@ Gate: gitleaks clean.
 - `01-base`: S3 + CloudFront (UI), Cognito.
 - `02-lambda`: HTTP API with JWT authorizer, Lambda (zip built with `uv`), DynamoDB,
   Secrets Manager.
+- Packaging the pack: the pack folder goes inside the Lambda zip with `AGENT_PACK_DIR` set; size
+  limits to check at build are in [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md#5-the-pack-per-architecture).
 - Gate: `cdk synth` and `cdk-nag` clean; stack unit tests; smoke test script.
 
 ### 5. AWS version B (AgentCore)
 - `03-agentcore`: Runtime (code deploy) with `customJwtAuthorizer`, AgentCore Memory,
   CloudFront origin for the runtime (hypothesis H1 in the architecture doc).
+- Packaging the pack: inside the code zip or image; a pack change is a new runtime version.
 - Gate: as phase 4. H1 verified or its fallback applied at first deploy.
 
 ### 6. Evals and observability (`05-evals/`)
@@ -81,7 +88,8 @@ Gate: gitleaks clean.
 
 ### 7. Optional pieces, each behind an environment variable and off by default
 - `03-open-source/03-kubernetes`, `04-opentofu`.
-- agentgateway tool pool; mem0 store; `04-aws/04-extras`: AgentCore Gateway and the
+- agentgateway tool pool (per-invocation tool selection: pattern and evidence in
+  [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md#8b-tool-pool-showing-the-model-fewer-tools)); mem0 store; `04-aws/04-extras`: AgentCore Gateway and the
   self-hosted open-weights model on Lambda GPU + vLLM.
 
 ### 8. Documentation

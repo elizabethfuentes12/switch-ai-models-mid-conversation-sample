@@ -12,3 +12,11 @@ is a zip. The agent is the one in [`../01-agent`](../01-agent).
 
 Deploy order: `01-base`, then one of `02-lambda` or `03-agentcore` (or both), then any extra.
 Why each service exists: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#5-aws-track).
+
+## How the pack gets into this runtime
+
+Design, not run (no handler or stack exists yet). The pack is not inside the wheel: the folder goes
+inside the Lambda zip or the AgentCore code zip or image, with `AGENT_PACK_DIR` pointing at it. A
+new tool or skill means rezip and redeploy (Lambda) or a new runtime version (AgentCore). Documented
+size limits and the per-architecture table:
+[docs/TOOLS-AND-SKILLS.md](../docs/TOOLS-AND-SKILLS.md#5-the-pack-per-architecture).
