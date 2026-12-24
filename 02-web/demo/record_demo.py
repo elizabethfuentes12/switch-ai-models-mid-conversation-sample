@@ -25,28 +25,44 @@ from playwright.async_api import Page, async_playwright
 VIEWPORT = {"width": 1100, "height": 760}
 GIF_WIDTH, FPS, WAIT_SECONDS, HOLD_SECONDS = 960, 12, 2.5, 2.5
 
-BROKEN = "def average(values):\n    total = sum(values)\n    return total / len(values\n"
-REVIEW = f"I'm Eli and I work on a Python API. Check this for syntax errors:\n```python\n{BROKEN}```"
+BROKEN = "def average(amounts):\n    total = sum(amounts)\n    return total / len(amounts\n"
 
+# One small project per mode. Every recorded turn builds on what an earlier model said or did, and
+# no prompt names a skill or an MCP server: the agent picks its tools from the task.
 # mode -> (warm-up turn, then the two recorded turns); each turn is (model spec, prompt)
 SCENES = {
     "toolbox": [
-        ("openai/gpt-6-luna", REVIEW),
-        ("anthropic/claude-haiku-5-5", "Fix it so an empty list returns 0.0, and add one pytest test."),
-        ("ollama/qwen3:4b", "Without tools: on which line was the syntax error? One line."),
+        (
+            "openai/gpt-6-luna",
+            f"I'm Eli, building an invoice-stats API in Python. Is this helper OK?\n```python\n{BROKEN}```",
+        ),
+        ("anthropic/claude-haiku-5-5", "Fix it so an empty invoice list returns 0.0, and add a pytest test."),
+        ("ollama/qwen3:4b", "Remind me in one line what was wrong with my first version."),
     ],
     "builder": [
-        ("anthropic/claude-haiku-5-5", f"I'm Eli. Review this Python function:\n```python\n{BROKEN}```"),
-        ("openai/gpt-6.2-sol", "Now write it in Rust with idiomatic error handling."),
+        (
+            "anthropic/claude-haiku-5-5",
+            (
+                "I'm Eli. I want to run this invoice helper on AWS Lambda. Review it first:\n"
+                f"```python\n{BROKEN}```"
+            ),
+        ),
+        ("openai/gpt-6.2-sol", "Now write the Lambda handler that uses the fixed function."),
         (
             "bedrock/us.amazon.nova-2-lite-v1:0",
-            "Check the AWS docs: what is the maximum timeout of a Lambda function?",
+            "Our biggest invoice batch takes 20 minutes. Will it fit in one invocation?",
         ),
     ],
     "sdk": [
-        ("bedrock/us.amazon.nova-2-lite-v1:0", REVIEW),
-        ("openai/gpt-6.2-sol", "Explain the fix in two sentences."),
-        ("anthropic/claude-haiku-5-5", "Ask DeepWiki: what is strands-agents/harness-sdk? Two sentences."),
+        (
+            "bedrock/us.amazon.nova-2-lite-v1:0",
+            (
+                "I'm Eli, writing a Rust CLI that reads invoices from a CSV file. "
+                "Start with a function that returns the average amount, with proper error handling."
+            ),
+        ),
+        ("openai/gpt-6.2-sol", "Add a unit test for an empty file."),
+        ("anthropic/claude-haiku-5-5", "Which crate should parse the CSV, and how does the function change?"),
     ],
 }
 
