@@ -2,3 +2,4 @@ aws-cdk-lib==2.279.0
 constructs>=10.4,<11
 cdk-nag==2.38.2
 boto3==1.45.8
+httpx==0.29.0

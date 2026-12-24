@@ -117,7 +117,23 @@ class BaseStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
 
+        # Provider API keys for the Lambda and AgentCore stacks. The value is written by
+        # `scripts/set-provider-keys.py` from the shell environment, never by CDK or CloudFormation.
+        provider_keys = secretsmanager.Secret(
+            self,
+            "ProviderKeys",
+            secret_name="model-swap/provider-keys",
+            description="JSON with OPENAI_API_KEY and ANTHROPIC_API_KEY, written by set-provider-keys.py",
+            generate_secret_string=secretsmanager.SecretStringGenerator(
+                secret_string_template='{"OPENAI_API_KEY":"REPLACE_ME","ANTHROPIC_API_KEY":"REPLACE_ME"}',
+                generate_string_key="unused",
+                password_length=8,
+            ),
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
         for name, value in {
+            "ProviderKeysSecretArn": provider_keys.secret_arn,
             "UserPoolId": pool.user_pool_id,
             "WebClientId": web_client.user_pool_client_id,
             "CliClientId": cli_client.user_pool_client_id,
@@ -181,6 +197,15 @@ class BaseStack(Stack):
                 NagPackSuppression(
                     id="AwsSolutions-SMG4",
                     reason="Password of a throwaway test user; rotating it would break the token script.",
+                )
+            ],
+        )
+        NagSuppressions.add_resource_suppressions(
+            provider_keys,
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-SMG4",
+                    reason="Third-party API keys cannot be rotated by Secrets Manager; the owner replaces them.",
                 )
             ],
         )
