@@ -1,0 +1,33 @@
+# The app container: FastAPI adapter + the agent core + the pack + the web UI.
+# Build context is the repository root:
+#   podman build --platform linux/arm64 --build-arg PACK=<folder under 01-agent/packs> -f 03-open-source/Containerfile -t model-swap-app .
+# Pattern: https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_fargate/ (Python slim,
+# pinned dependencies, non-root user, uvicorn). No secret is read at build time or stored in a layer.
+
+# python:3.13.18-slim-trixie, index digest checked 2026-12-24
+FROM docker.io/library/python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS build
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+RUN pip install --no-cache-dir uv==0.8.14
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY 01-agent/model_swap ./01-agent/model_swap
+# --no-editable installs the package into the venv; --extra server adds FastAPI and uvicorn only.
+RUN uv sync --frozen --no-dev --no-editable --extra server --no-install-project \
+ && uv sync --frozen --no-dev --no-editable --extra server
+
+FROM docker.io/library/python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+RUN useradd --system --uid 10001 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin app
+COPY --from=build /app/.venv /app/.venv
+ARG PACK=travel
+COPY 01-agent/packs/${PACK} /app/pack
+COPY 03-open-source/server/app.py /app/server/app.py
+COPY 02-web /app/web
+ENV PATH=/app/.venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
+    AGENT_PACK_DIR=/app/pack WEB_DIR=/app/web
+USER 10001
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ping', timeout=3)"
+# Loopback by default: in the Fargate task the proxy container reaches it over the shared network
+# namespace, so the port is never exposed. Override --host only for a container-to-container setup.
+CMD ["uvicorn", "--app-dir", "/app/server", "app:app", "--host", "127.0.0.1", "--port", "8000"]

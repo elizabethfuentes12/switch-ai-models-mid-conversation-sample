@@ -1,0 +1,8 @@
+# Caddy with the auth config baked in (no secret in it: user and hash come from environment).
+# caddy:2.11.9-alpine, index digest checked 2026-12-24
+FROM docker.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY Caddyfile /etc/caddy/Caddyfile
+ENV XDG_CONFIG_HOME=/tmp XDG_DATA_HOME=/tmp
+USER 10003
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s CMD wget -q -O /dev/null http://127.0.0.1:8080/ping || exit 1
