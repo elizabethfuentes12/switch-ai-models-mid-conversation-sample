@@ -36,7 +36,7 @@ SCENES = {
         ("ollama/qwen3:4b", "Without tools: on which line was the syntax error? One line."),
     ],
     "builder": [
-        ("anthropic/claude-sonnet-5-6", f"I'm Eli. Review this Python function:\n```python\n{BROKEN}```"),
+        ("anthropic/claude-haiku-5-5", f"I'm Eli. Review this Python function:\n```python\n{BROKEN}```"),
         ("openai/gpt-6.2-sol", "Now write it in Rust with idiomatic error handling."),
         (
             "bedrock/us.amazon.nova-2-lite-v1:0",
@@ -55,7 +55,10 @@ async def turn(page: Page, spec: str, prompt: str, typing_ms: int) -> tuple[floa
     """Pick the model, type, send; return when the answer was sent and when it finished (monotonic)."""
     await page.select_option("#model", spec)
     await page.wait_for_timeout(900)  # the frog jumps to the new provider
-    await page.locator("#prompt").press_sequentially(prompt, delay=typing_ms)
+    if typing_ms and "\n" not in prompt:
+        await page.locator("#prompt").press_sequentially(prompt, delay=typing_ms)
+    else:  # Enter sends in the page, so text with newlines is filled in one step
+        await page.fill("#prompt", prompt)
     await page.click("#send")
     sent = time.monotonic()
     await page.wait_for_function(

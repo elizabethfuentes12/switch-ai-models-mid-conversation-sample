@@ -290,7 +290,8 @@ function renderTotals() {
       anyHidden = true;
       tr.insertCell().textContent = "hidden"; tr.insertCell().textContent = "n/a";
     } else {
-      tr.insertCell().textContent = t.input + " / " + t.output; tr.insertCell().textContent = t.cost.toFixed(6);
+      tr.insertCell().textContent = t.input + " / " + t.output;
+      tr.insertCell().textContent = t.unpriced ? "no price data" : t.cost.toFixed(6);
     }
   }
   $("totals-note").textContent = anyHidden ? "Tokens and cost are hidden for open-weights models that run on your own hardware." : "";
@@ -348,8 +349,10 @@ function onMetrics(ev, view) {
     let i = 0, o = 0;
     // inputTokens excludes cached tokens; the price covers them, so the UI counts all input.
     for (const u of ev.usage_by_model || []) { i += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheWriteInputTokens || 0); o += u.outputTokens || 0; }
-    t.input += i; t.output += o; t.cost += ev.cost_usd || 0;
-    parts.push(i + " tokens in", o + " tokens out", "$" + (ev.cost_usd || 0).toFixed(6));
+    t.input += i; t.output += o;
+    // cost_usd is null when the price list has no entry for the model: say so, never show $0.
+    if (ev.cost_usd == null) t.unpriced = true; else t.cost += ev.cost_usd;
+    parts.push(i + " tokens in", o + " tokens out", ev.cost_usd == null ? "no price data" : "$" + ev.cost_usd.toFixed(6));
   } else {
     parts.push("tokens hidden (local model)");
   }
