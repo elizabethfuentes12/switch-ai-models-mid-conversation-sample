@@ -32,7 +32,9 @@ A client reads the `Content-Type` and handles both.
 | `agent` | `mode` | one `agent`: the live agent's `tools` and the pack's `skills` (name and description each) |
 
 Any invalid input, unknown model or failed turn is one `error` event with a redacted `message`,
-never a stack trace. A session keeps its mode; a mode change needs a new `session_id`.
+never a stack trace. Before the body reaches `api.handle`, the transport may reject it: FastAPI
+answers 413 for a body over 16 KB and 422 for a body that is not JSON; each AWS adapter
+documents its own limits in its README. A session keeps its mode; a mode change needs a new `session_id`.
 
 ## Turn events
 

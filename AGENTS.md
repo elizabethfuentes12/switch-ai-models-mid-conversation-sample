@@ -43,6 +43,8 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - See what the model is given in each mode: `python 01-agent/tests/show_agent.py` (offline; add the
   argument `live` for one real builder turn, needs `OPENAI_API_KEY`; opt-in, not collected by pytest).
 - Secrets scan: `gitleaks detect --source . --redact` (runs in pre-commit too).
+- Open-source server locally: `uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080`
+  (serves `02-web/` at `/` when it exists; `live_swap.py --url http://127.0.0.1:8080` passed on 2026-12-24).
 - Per-track run and deploy commands live in each track's README once the track exists.
 
 ## Conventions
@@ -95,4 +97,6 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   `telemetry.py`, `live_swap.py` replaces `smoke_openai.py`, dependencies pinned with `uv.lock`,
   FastAPI moved to the `server` extra.
 - Skill loading is model-dependent (older table in `docs/TOOLS-AND-SKILLS.md` section 8).
+- `03-open-source/server/app.py` (FastAPI SSE adapter) written and verified locally with the real
+  four-provider check over HTTP; uses FastAPI's own `EventSourceResponse` and `max_body_size`.
 - Not verified yet: every deployment (phases 2 to 5), the web UI, Strands Box. See `PLAN.md`.
