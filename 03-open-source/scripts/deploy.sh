@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build, push and deploy the open-source track to Amazon ECS on AWS Fargate with OpenTofu.
 #
-#   [PACK=<folder under 01-agent/packs, default travel>] AWS_PROFILE=<your-profile> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... 03-open-source/scripts/deploy.sh
+#   [PACK=<folder under 01-agent/packs, default coding>] AWS_PROFILE=<your-profile> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... 03-open-source/scripts/deploy.sh
 #
-# Needs: podman (with a running machine), opentofu, aws CLI v2, jq, htpasswd, openssl.
+# Needs: opentofu, aws CLI v2, jq, htpasswd, openssl, zip, git. Images are built by AWS CodeBuild, not locally.
 # The provider keys are read from the shell environment and written to AWS Secrets Manager through
 # stdin: they are not printed, not in argv, not in a file, not in the image and not in OpenTofu state.
 # Every line printed is passed through mask() so a 12-digit account id never reaches the terminal.
@@ -23,10 +23,13 @@ tofu_() { (cd "$TF" && tofu "$@") 2>&1 | mask; test "${PIPESTATUS[0]}" -eq 0; }
 
 say "1/5 OpenTofu init and the parts the images and secrets need first"
 tofu_ init -input=false
-# Placeholder tags: only the repository and the two secrets are created in this step.
+# Placeholder tags: only the repository, the two secrets and the image build project are created in this step.
 export TF_VAR_app_tag=pending TF_VAR_ollama_tag=pending TF_VAR_proxy_tag=pending TF_VAR_jaeger_tag=pending
 tofu_ apply -input=false -auto-approve \
-  -target=aws_ecr_repository.this -target=aws_secretsmanager_secret.provider_keys -target=aws_secretsmanager_secret.auth
+  -target=aws_ecr_repository.this -target=aws_secretsmanager_secret.provider_keys -target=aws_secretsmanager_secret.auth \
+  -target=aws_codebuild_project.images -target=aws_s3_bucket_policy.source_tls_only -target=aws_s3_bucket_lifecycle_configuration.source \
+  -target=aws_s3_bucket_server_side_encryption_configuration.source -target=aws_s3_bucket_public_access_block.source \
+  -target=aws_s3_bucket_versioning.source -target=aws_iam_role_policy.codebuild
 
 say "2/5 Secrets (values never printed)"
 jq -n '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}' |
@@ -42,38 +45,34 @@ else
   echo "auth secret created"
 fi
 
-say "3/5 Images (Podman, linux/arm64) pushed to Amazon ECR"
-REPO="$(cd "$TF" && tofu output -raw repository_url)"
-REG="${REPO%%/*}"
-aws ecr get-login-password | podman login --username AWS --password-stdin "$REG" 2>&1 | mask
-
-have() { aws ecr describe-images --repository-name "$NAME" --image-ids imageTag="$1" >/dev/null 2>&1; }
-push() { # push <local image> <tag>
-  if have "$2"; then echo "ecr already has $2"; else podman push "$1" "$REPO:$2" 2>&1 | tail -1 | mask; fi
-}
-
+say "3/5 Images: zip the sources, build on CodeBuild (ARM64), push to Amazon ECR"
 cd "$ROOT"
-podman build --platform linux/arm64 -q --build-arg "PACK=${PACK:-travel}" -f 03-open-source/Containerfile -t model-swap-app . >/dev/null
-APP_TAG="app-$(podman image inspect model-swap-app --format '{{.Id}}' | cut -c1-12)"
-push model-swap-app "$APP_TAG"
-
-podman build --platform linux/arm64 -q -f 03-open-source/proxy/Containerfile -t model-swap-proxy 03-open-source/proxy >/dev/null
-PROXY_TAG="proxy-$(podman image inspect model-swap-proxy --format '{{.Id}}' | cut -c1-12)"
-push model-swap-proxy "$PROXY_TAG"
-
+PACK="${PACK:-coding}"
+# Sources the images need. Never the OpenTofu folder (it holds the state), screenshots or the demo recorder.
+FILES="$(git ls-files -co --exclude-standard -- pyproject.toml uv.lock 01-agent 02-web 03-open-source |
+  grep -v -E '^(03-open-source/04-opentofu/|02-web/(screenshots|demo)/|01-agent/tests/)' | sort)"
+hash_of() { grep -E "$1" <<<"$FILES" | xargs shasum -a 256 | shasum -a 256 | cut -c1-12; }
+APP_TAG="app-$(hash_of "^(pyproject.toml|uv.lock|01-agent/model_swap/|01-agent/packs/$PACK/|02-web/|03-open-source/(Containerfile|server/))")-$PACK"
+PROXY_TAG="proxy-$(hash_of '^03-open-source/proxy/')"
 OLLAMA_TAG="ollama-0.40.25-qwen3-4b-r2" # tags are immutable: bump the suffix when ollama/Containerfile changes
-if ! have "$OLLAMA_TAG"; then
-  podman build --platform linux/arm64 -q -f 03-open-source/ollama/Containerfile -t model-swap-ollama 03-open-source/ollama >/dev/null
-fi
-push model-swap-ollama "$OLLAMA_TAG"
-
-# Jaeger is copied into ECR so the task does not pull from Docker Hub (anonymous pull limits).
 JAEGER_TAG="jaeger-2.23.0"
-if ! have "$JAEGER_TAG"; then
-  podman pull -q --platform linux/arm64 docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e >/dev/null
-  podman tag docker.io/jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e model-swap-jaeger
-fi
-push model-swap-jaeger "$JAEGER_TAG"
+
+ZIP="$(mktemp -d)/source.zip"
+zip -q "$ZIP" -@ <<<"$FILES"
+BUCKET="$(cd "$TF" && tofu output -raw source_bucket)"
+aws s3 cp --only-show-errors "$ZIP" "s3://$BUCKET/source.zip"
+rm -f "$ZIP"
+
+BUILD_ID="$(aws codebuild start-build --project-name "$NAME" --query build.id --output text \
+  --environment-variables-override \
+    name=APP_TAG,value="$APP_TAG" name=PROXY_TAG,value="$PROXY_TAG" name=OLLAMA_TAG,value="$OLLAMA_TAG" \
+    name=JAEGER_TAG,value="$JAEGER_TAG" name=PACK,value="$PACK")"
+echo "build: ${BUILD_ID##*:} (logs in CloudWatch /codebuild/$NAME)"
+while :; do
+  STATUS="$(aws codebuild batch-get-builds --ids "$BUILD_ID" --query 'builds[0].[buildStatus,currentPhase]' --output text)"
+  echo "  $STATUS"
+  case "$STATUS" in SUCCEEDED*) break ;; IN_PROGRESS*) sleep 30 ;; *) echo "build failed"; exit 1 ;; esac
+done
 
 say "4/5 OpenTofu apply"
 export TF_VAR_app_tag="$APP_TAG" TF_VAR_ollama_tag="$OLLAMA_TAG" TF_VAR_proxy_tag="$PROXY_TAG" TF_VAR_jaeger_tag="$JAEGER_TAG"

@@ -22,6 +22,8 @@ browser / live_swap.py
    egress: HTTPS only (OpenAI, Anthropic, Bedrock, the MCP servers of a pack, ECR, Secrets Manager)
 ```
 
+![The web UI on Fargate with the coding pack: three models, one context, MCP tools listed](screenshots/coding-pack-fargate.png)
+
 ## What each file is and why it exists
 
 | File | What it is | Why it is there |
@@ -30,8 +32,9 @@ browser / live_swap.py
 | `Containerfile` | App image: Python 3.13 slim by digest, `uv sync --frozen` with the `server` extra, the pack, the web UI, uid 10001 | Reproducible build from `uv.lock`; the pack folder is chosen with `--build-arg PACK=<folder>` and `AGENT_PACK_DIR` points to it |
 | `ollama/Containerfile` | Official Ollama image by digest with `qwen3:4b` pulled at build time, uid 10002 | See "How the model gets in" |
 | `proxy/Containerfile`, `proxy/Caddyfile` | Caddy with the authentication config | See "Authentication" |
-| `04-opentofu/` | The whole infrastructure (36 resources), AWS provider pinned to 6.75.0 | The only infrastructure tool for this track |
-| `scripts/deploy.sh` | Stages the deploy: repository and secrets, secret values, images, full apply | OpenTofu cannot hold the secret values (they would land in state), and the images must exist before the service starts |
+| `04-opentofu/` | The whole infrastructure, AWS provider pinned to 6.75.0 | The only infrastructure tool for this track |
+| `04-opentofu/codebuild.tf`, `buildspec.yml`, `scripts/build-images.sh` | An S3 bucket for the source zip, a CodeBuild project on an ARM64 container, and the script it runs | The images are built in AWS, not on the laptop: the Ollama image is about 5 GB and does not fit on a nearly full disk. See "Image builds" |
+| `scripts/deploy.sh` | Stages the deploy: repository, secrets and build project, secret values, zip and CodeBuild build, full apply | OpenTofu cannot hold the secret values (they would land in state), and the images must exist before the service starts |
 | `scripts/jaeger.sh` | Opens the Jaeger UI on a local port | Jaeger is not exposed; see "View the traces" |
 | `scripts/destroy.sh` | `tofu destroy` with account ids masked | One command to remove everything |
 
@@ -91,7 +94,7 @@ aws secretsmanager get-secret-value --secret-id model-swap-oss/auth \
 
 Pulling at task start would download 2.5 GB from `registry.ollama.ai` on every start, needs egress to a
 third party at runtime, and gives a different model if the tag moves. Baking the model makes a task start a
-pull from ECR inside AWS (about 6 GB image, 3 to 5 minutes), keeps the model version fixed by the image tag,
+pull from ECR inside AWS (about 5 GB image, 3 to 5 minutes), keeps the model version fixed by the image tag,
 and needs no Ollama egress rule. The cost is a large image and a rebuild to change the model
 (`ollama/Containerfile` has `ARG MODEL`). Ollama binds to `127.0.0.1:11434`, so only containers of the task
 reach it. The build removes the identity key `ollama serve` generates (`/tmp/.ollama/id_ed25519`); a secret
@@ -115,6 +118,19 @@ A smaller model was not chosen: `lfm3:1.7b` is in the allowlist and can be baked
 CloudFront waits 60 seconds for data from the origin; FastAPI's SSE keep-alive comment every 15 seconds keeps
 a slow Ollama turn open (verified: turns of 158 to 313 seconds completed).
 
+### Image builds: AWS CodeBuild
+
+`deploy.sh` zips the files the images need (`git ls-files`, without `04-opentofu/` because it holds the state), uploads
+the zip to a private S3 bucket (TLS only, encrypted, objects expire after 7 days) and starts one build.
+[`buildspec.yml`](buildspec.yml) runs [`scripts/build-images.sh`](scripts/build-images.sh) on an
+`ARM_CONTAINER` (`BUILD_GENERAL1_LARGE`, 8 vCPU) with privileged mode, which CodeBuild requires to run the
+Docker daemon ([sample](https://docs.aws.amazon.com/codebuild/latest/userguide/sample-docker.html)). The
+build host is ARM64 like the Fargate task, so nothing is emulated. The script skips a tag that is already
+in ECR, retries pulls (Docker Hub throttles anonymous pulls from shared hosts) and copies the Jaeger image
+into ECR. Tags: `app-<hash of its inputs>-<pack>`, `proxy-<hash>`, `ollama-0.40.25-qwen3-4b-rN` (bump `N`
+by hand when `ollama/Containerfile` changes), `jaeger-2.23.0`. A full build took 3 minutes. The CodeBuild
+role may read the source bucket, write its log group and push to this one repository; it has no other access.
+
 ### Secrets
 
 `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` live in the Secrets Manager secret `model-swap-oss/provider-keys`
@@ -131,16 +147,15 @@ The app exports OpenTelemetry (OTLP over HTTP) to Jaeger v2 in the same task. Ja
 
 ## Commands
 
-Needs Podman with a running machine (`podman machine init && podman machine start`), OpenTofu
-(`brew install opentofu`), the AWS CLI, `jq`, `htpasswd` and, for traces, the
+Needs OpenTofu (`brew install opentofu`), the AWS CLI, `jq`, `htpasswd`, `zip`, `git` and, for traces, the
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 ```bash
-# Deploy (build and push the four images, then OpenTofu). First run: about 30 minutes, most of it the
-# 6 GB Ollama image upload and CloudFront.
+# Deploy (CodeBuild builds and pushes the four images, then OpenTofu). The default pack is `coding`.
+# First run: about 20 minutes, most of it CloudFront and the task start.
 export AWS_PROFILE=<your-profile> AWS_REGION=us-east-1
 export OPENAI_API_KEY=... ANTHROPIC_API_KEY=...          # read from the shell, never printed
-[PACK=<folder under 01-agent/packs>] 03-open-source/scripts/deploy.sh
+[PACK=<folder under 01-agent/packs, default coding>] 03-open-source/scripts/deploy.sh
 
 # Test (from the repository root; the URL carries the password, keep it out of shell history)
 PW=$(aws secretsmanager get-secret-value --secret-id model-swap-oss/auth --query SecretString --output text | jq -r .AGENT_PASSWORD)
@@ -153,16 +168,13 @@ LOCAL_PORT=16687 03-open-source/scripts/jaeger.sh
 03-open-source/scripts/destroy.sh
 ```
 
-Local check of the images without AWS: `podman build` the three images (commands in each Containerfile) and
-run them in one pod (`podman pod create -p 127.0.0.1:18080:8080`) with `--read-only --tmpfs /tmp`.
-
 Static checks of the infrastructure: `tofu validate`, `trivy config 03-open-source`,
 `checkov -d 03-open-source/04-opentofu`. Every skipped rule has its reason next to the resource.
 
 ## Cost of leaving it running
 
 About 8.3 USD per day: Fargate 8 vCPU and 16 GB ARM64 about 7.6, internal ALB about 0.5, CloudWatch Logs,
-ECR (6 GB) and Secrets Manager under 0.2. CloudFront and the VPC origin have no fixed fee at this traffic.
+ECR (5 GB) and Secrets Manager under 0.2. A build is a few minutes of CodeBuild, cents, and only when you deploy. CloudFront and the VPC origin have no fixed fee at this traffic.
 OpenAI, Anthropic and Bedrock calls are billed by those providers. Set `desired_count` to 0 (a one-line
 change) or run `destroy.sh` to stop paying.
 
@@ -172,7 +184,34 @@ change) or run `destroy.sh` to stop paying.
 - Shared password, no rate limit, no WAF.
 - ECS Exec does not start on a read-only root file system, so only the Jaeger container (no shell, uid 10001)
   is writable; you cannot open a shell in the other containers.
-- Strands Box cannot run inside Fargate: see the research note in `05-evals/runs/2026-12-24-oss-fargate.md`.
+- The `coding` pack opens HTTPS connections to three public MCP servers (AWS Knowledge, DeepWiki, Context7). The
+  security group already allows outbound 443; a pack with `continue_on_error` keeps working if one is down.
+- Ollama on 8 vCPU is slow with a coding prompt: the first builder turn (about 5,500 tokens of prompt) took
+  6 minutes 40 seconds and one turn that thought at length took 17 minutes 30 seconds (7 to 8 tokens/s
+  generating). The SSE keep-alive holds the connection, but a live demo should use the hosted models and
+  keep Ollama for the last turn. A smaller model or a larger task changes this. Numbers in
+  `05-evals/runs/2026-12-24-oss-fargate.md`.
+- Strands Box cannot run inside Fargate: see "Strands Box on Fargate" below.
+
+## Strands Box on Fargate
+
+Not possible today, and nothing here implements it. Box needs to create user, mount, process, IPC and UTS
+namespaces, mount a fresh `/proc`, and call `unshare`, `mount`, `umount2` and `pivot_root`; inside a container
+the container's own seccomp and AppArmor profiles apply first and must permit those calls, and nothing may
+hide or mask `/proc`
+([Linux requirements](https://github.com/strands-agents/box/blob/main/docs/user/linux-requirements.md)).
+The tested EKS example sets pod user namespaces, `procMount: Unmasked` and an outer
+`seccompProfile: Unconfined`
+([EKS example](https://github.com/strands-agents/box/blob/main/examples/cloud-deployments/eks/README.md)).
+ECS on Fargate exposes none of these: `privileged` and `dockerSecurityOptions` are not valid, and in
+`linuxParameters` the only capability you can add is `SYS_PTRACE`
+([Fargate task definition differences](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html)).
+So the profile Box documents cannot be requested on Fargate. The documented open-source path is Kubernetes: Amazon
+EKS with Amazon Linux 2023 ARM64 managed nodes (EC2, not Fargate), the Pod settings above, Box Core ARM64 and
+the three Box executables in the image, then the checks of the
+[cloud deployment guide](https://github.com/strands-agents/box/blob/main/docs/user/cloud-deployments.md).
+Whether ECS on EC2 (which allows `dockerSecurityOptions`) would work is not documented by Box and was not tested.
+Until then the sample keeps `AGENT_SANDBOX` unset here, so builder mode has the Monty sandbox only.
 
 ## Documentation followed (read on 2026-12-24)
 

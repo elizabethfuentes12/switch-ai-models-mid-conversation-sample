@@ -19,3 +19,9 @@ output "service" {
 output "auth_secret" {
   value = aws_secretsmanager_secret.auth.name
 }
+
+output "source_bucket" {
+  description = "Bucket scripts/deploy.sh uploads the build sources to."
+  value       = aws_s3_bucket.source.id
+  sensitive   = true # contains the account id
+}
