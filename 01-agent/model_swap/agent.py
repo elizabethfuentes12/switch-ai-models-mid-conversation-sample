@@ -16,10 +16,12 @@ folder with a ``SKILL.md`` in ``skills/``.
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 
 from strands import Agent
 from strands.tools.loader import load_tools_from_file_path
+from strands.vended_plugins.context_injector import ContextInjector
 from strands_harness import create_harness
 
 from .registry import build_model
@@ -62,6 +64,13 @@ def _pack_tools(pack: Path) -> list:
     return tools
 
 
+# The harness's default "environment" plugin puts the working directory and the AGENTS.md of the
+# process into the first user message (see create_harness, builtin_plugins). A travel agent needs
+# only the date, which ContextInjector adds to the latest user message (docs: Context Injector).
+def _today() -> ContextInjector:
+    return ContextInjector(lambda context: f"<date>{date.today().isoformat()}</date>", name="today")
+
+
 def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
     """Return a ready agent. Raises ``ValueError`` for an unknown mode."""
     if mode not in MODES:
@@ -70,10 +79,12 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
     model = build_model(model_spec)
     instructions = (pack / "instructions.md").read_text()
     common = {"model": model, "session": session_manager(session_id), "callback_handler": None}
+    harness = {"builtin_plugins": [], "plugins": [_today()]}
 
     if mode == "toolbox":
         return create_harness(
             **common,
+            **harness,
             instructions=instructions,
             tools=_pack_tools(pack),
             builtin_tools=[],
@@ -83,6 +94,7 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
     if mode == "builder":
         return create_harness(
             **common,
+            **harness,
             instructions=instructions,
             builtin_tools=["read", "programmatic_tool_caller"],
             skills=str(pack / "skills"),

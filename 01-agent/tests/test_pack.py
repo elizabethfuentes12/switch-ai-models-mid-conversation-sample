@@ -120,3 +120,11 @@ def test_pack_tool_named_like_a_harness_builtin_raises(fakes, monkeypatch, tmp_p
         build_agent("toolbox", A, "d2")
 
 
+async def test_model_sees_the_date_and_not_the_host_agents_md(fakes, monkeypatch, tmp_path):
+    marker = "UNIQUE-HOST-AGENTS-MARKER"
+    (tmp_path / "AGENTS.md").write_text(f"# AGENTS.md\n{marker}\n")
+    monkeypatch.chdir(tmp_path)
+    await collect("e1", "hello", "toolbox", A)
+    sent = str(fakes[A].seen_messages[0])
+    assert marker not in sent and str(tmp_path) not in sent
+    assert f"<date>{date.today().isoformat()}</date>" in sent
