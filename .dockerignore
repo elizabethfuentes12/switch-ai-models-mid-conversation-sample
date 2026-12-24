@@ -1,0 +1,14 @@
+.git
+.venv
+__pycache__
+*.pyc
+.env
+.env.*
+secrets/
+.agent/
+node_modules
+cdk.out
+04-aws/
+05-evals/results
+images/
+docs/
