@@ -31,7 +31,7 @@ variable "jaeger_tag" {
 variable "task_cpu" {
   description = "Fargate vCPU units. Ollama runs the model on these CPUs."
   type        = number
-  default     = 4096
+  default     = 8192
 }
 
 variable "task_memory" {

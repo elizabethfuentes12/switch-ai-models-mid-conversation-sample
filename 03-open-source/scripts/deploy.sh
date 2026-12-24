@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build, push and deploy the open-source track to Amazon ECS on AWS Fargate with OpenTofu.
 #
-#   AWS_PROFILE=<your-profile> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... 03-open-source/scripts/deploy.sh
+#   [PACK=<folder under 01-agent/packs, default travel>] AWS_PROFILE=<your-profile> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... 03-open-source/scripts/deploy.sh
 #
 # Needs: podman (with a running machine), opentofu, aws CLI v2, jq, htpasswd, openssl.
 # The provider keys are read from the shell environment and written to AWS Secrets Manager through
@@ -53,7 +53,7 @@ push() { # push <local image> <tag>
 }
 
 cd "$ROOT"
-podman build --platform linux/arm64 -q -f 03-open-source/Containerfile -t model-swap-app . >/dev/null
+podman build --platform linux/arm64 -q --build-arg "PACK=${PACK:-travel}" -f 03-open-source/Containerfile -t model-swap-app . >/dev/null
 APP_TAG="app-$(podman image inspect model-swap-app --format '{{.Id}}' | cut -c1-12)"
 push model-swap-app "$APP_TAG"
 
@@ -61,7 +61,7 @@ podman build --platform linux/arm64 -q -f 03-open-source/proxy/Containerfile -t 
 PROXY_TAG="proxy-$(podman image inspect model-swap-proxy --format '{{.Id}}' | cut -c1-12)"
 push model-swap-proxy "$PROXY_TAG"
 
-OLLAMA_TAG="ollama-0.40.25-qwen3-4b"
+OLLAMA_TAG="ollama-0.40.25-qwen3-4b-r2" # tags are immutable: bump the suffix when ollama/Containerfile changes
 if ! have "$OLLAMA_TAG"; then
   podman build --platform linux/arm64 -q -f 03-open-source/ollama/Containerfile -t model-swap-ollama 03-open-source/ollama >/dev/null
 fi

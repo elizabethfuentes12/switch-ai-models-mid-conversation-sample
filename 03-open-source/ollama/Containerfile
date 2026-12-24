@@ -6,11 +6,14 @@
 FROM docker.io/ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
 ARG MODEL=qwen3:4b
 ENV OLLAMA_MODELS=/models HOME=/tmp
+# rm -rf /tmp/.ollama: `ollama serve` generates an identity key (id_ed25519) on first start. It must not
+# ship in the image; each container creates its own at start.
 RUN mkdir -p /models \
  && (ollama serve > /tmp/serve.log 2>&1 &) \
  && until ollama list > /dev/null 2>&1; do sleep 1; done \
  && ollama pull "$MODEL" \
  && chown -R 10002:10002 /models \
+ && rm -rf /tmp/.ollama \
  && (pkill ollama; true)
 USER 10002
 # Loopback only: the app container shares the task network namespace; nothing else can connect.

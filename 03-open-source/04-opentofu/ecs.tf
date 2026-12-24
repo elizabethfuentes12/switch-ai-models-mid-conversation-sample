@@ -134,6 +134,9 @@ resource "aws_ecs_task_definition" "this" {
       name      = "jaeger"
       image     = "${local.registry}:${var.jaeger_tag}"
       essential = false # losing traces must not stop the agent
+      # ECS Exec (used to reach the Jaeger UI) does not start on a read-only root file system.
+      # The image has no shell and runs as uid 10001, which owns nothing writable.
+      readonlyRootFilesystem = false
       # The default config listens on all interfaces; keep the three endpoints in use on loopback.
       command = [
         "--set=receivers.otlp.protocols.http.endpoint=127.0.0.1:4318",

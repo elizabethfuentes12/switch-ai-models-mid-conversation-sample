@@ -1,6 +1,6 @@
 # The app container: FastAPI adapter + the agent core + the pack + the web UI.
 # Build context is the repository root:
-#   podman build --platform linux/arm64 -f 03-open-source/Containerfile -t model-swap-app .
+#   podman build --platform linux/arm64 --build-arg PACK=<folder under 01-agent/packs> -f 03-open-source/Containerfile -t model-swap-app .
 # Pattern: https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_fargate/ (Python slim,
 # pinned dependencies, non-root user, uvicorn). No secret is read at build time or stored in a layer.
 
@@ -18,7 +18,8 @@ RUN uv sync --frozen --no-dev --no-editable --extra server --no-install-project 
 FROM docker.io/library/python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 RUN useradd --system --uid 10001 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin app
 COPY --from=build /app/.venv /app/.venv
-COPY 01-agent/packs/travel /app/pack
+ARG PACK=travel
+COPY 01-agent/packs/${PACK} /app/pack
 COPY 03-open-source/server/app.py /app/server/app.py
 COPY 02-web /app/web
 ENV PATH=/app/.venv/bin:$PATH \
