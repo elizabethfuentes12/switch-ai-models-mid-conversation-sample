@@ -68,7 +68,9 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 ## State
 
 - Phase 0 (skeleton, governance, gitleaks, pre-commit) done.
-- Phase 1 (agent, runner, tests) done: `pytest` 43 passed in an environment with `strands-dynamodb-storage` installed (without it the dynamodb case fails with `ModuleNotFoundError`); real OpenAI runs verified the model
+- Phase 1 (agent, runner, tests) done: `pytest` 43 passed in an environment with
+  `strands-dynamodb-storage` installed (without it the dynamodb case fails with
+  `ModuleNotFoundError`); real OpenAI runs verified the model
   switch, per-model tokens and cost, builder and sdk modes, and a new tool and skill picked up
   from a copied pack. Not verified: Anthropic (no key in the build session), Docker, AWS.
 - Skill loading is model-dependent: with the environment plugin off, `packing-list` was called 3/3

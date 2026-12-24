@@ -35,6 +35,7 @@ Consequences, each seen in a run:
 
 Real `<available_skills>` block, printed by `01-agent/tests/show_agent.py` after one live turn
 (builder, `gpt-4.1-mini`, prompt "Plan a day-by-day itinerary for 2 days in Lisbon."):
+
 The absolute paths in the quoted outputs were edited: `<repo>` stands for the checkout and `<pack>` for a pack folder.
 
 ```xml
@@ -127,114 +128,6 @@ test also passes on the base code, and one has no test. The last column says whi
 
 `load_tools_from_file_path` is read from the installed strands 1.71.0 source
 (`strands/tools/loader.py`). It is not described on a docs page, so it may change between versions.
-
-`SKILL.md` frontmatter) | `name`, `description` and the absolute `<location>` of each skill, in an `<available_skills>` XML block | system prompt, added by the `AgentSkills` plugin in a BeforeInvocation hook |
-| Skill body (the markdown below the frontmatter) | returned as the result of the **`skills` tool**, followed by `Location:` and the list of resource files | tool result, only when the model calls `skills(skill_name=...)` |
-| Skill references (`references/*.md`) | file text, returned by the **`read` tool** with an absolute path | tool result, only when the model calls `read` |
-
-Consequences, each seen in a run:
-
-- `<available_skills>` is **not** in `agent.system_prompt` after `build_agent`. It appears after the
-  first invocation. `show_agent.py` prints 2177 characters before and the XML block after one live turn.
-- The body of `SKILL.md` is delivered by the `skills` tool, not by `read`. `read` is only for the
-  files the body points to. The model's first read of a reference often uses the relative name that
-  the `skills` tool lists (`references/packing-rules.md`), and `read` rejects relative paths with
-  `Error: The path references/packing-rules.md is not absolute`. Models that then retry with the
-  absolute path succeed (section 8).
-- Sources: [harness skills](https://strandsagents.com/docs/user-guide/harness/configure/skills/),
-  [skills plugin](https://strandsagents.com/docs/user-guide/sdk/plugins/skills/index.md),
-  [using tools](https://strandsagents.com/docs/user-guide/sdk/tools/using-tools/index.md).
-
-Real `<available_skills>` block, printed by `01-agent/tests/show_agent.py` after one live turn
-(builder, `gpt-4.1-mini`, prompt "Plan a day-by-day itinerary for 2 days in Lisbon."):
-
-```xml
-<available_skills>
-<skill>
-<name>budget-check</name>
-<description>Check whether a trip fits a budget and split the money per day. Use when the traveler gives a total budget or asks how much they can spend per day, or whether something is affordable.</description>
-<location><repo>/01-agent/packs/travel/skills/budget-check/SKILL.md</location>
-</skill>
-<skill>
-<name>trip-itinerary</name>
-<description>Build a day-by-day trip itinerary in a fixed format. Use when the traveler asks for an itinerary, a plan for each day, or "what should I do each day".</description>
-<location><repo>/01-agent/packs/travel/skills/trip-itinerary/SKILL.md</location>
-</skill>
-</available_skills>
-```
-
-The same turn called `skills(trip-itinerary)`, then `read` with the relative reference name (error),
-then `read` with the absolute path (success).
-
-## 2. The three modes compared
-
-Tool names are the real output of `python 01-agent/tests/show_agent.py` (offline, `MEMORY_STORE`
-unset so the memory store is `none`).
-
-| | Toolbox | Builder | SDK Agent |
-|---|---|---|---|
-| Built with | `create_harness(tools=..., builtin_tools=[], skills=False)` | `create_harness(builtin_tools=["read", "programmatic_tool_caller"], skills=<pack>/skills)` | `strands.Agent(tools=..., system_prompt=...)` |
-| Tools the model sees | `convert_currency`, `get_weather`, `search_flights`, `search_hotels` (pack) + `manage_background_task`, `retrieve_context` (harness) | `read`, `programmatic_tool_caller`, `skills` + `manage_background_task`, `retrieve_context` (harness) | the four pack tools only |
-| Skills arrive as | not used | `<available_skills>` in the prompt, body through the `skills` tool | not used |
-| Shell | off | off (on purpose, [why](./ARCHITECTURE.md#why-builder-has-no-shell)) | none |
-| Date in the model input | yes, `<date>...</date>` block | yes | no |
-| System prompt (chars, before first invocation) | 2177 | 2177 | 510 (`instructions.md` alone) |
-| Right choice when | you have ready capabilities as code | you have domain knowledge to teach as text | you want the contrast without the harness |
-| Optional tool pool hook (section 8b) | applies | applies, but never trim `skills`, `read` | applies |
-
-Harness tools that the pack does not control:
-
-- `retrieve_context` and `manage_background_task` were present in toolbox and builder even with
-  `builtin_tools=[]` or a two-tool list.
-- `search_memory` is added by the harness when a memory store is configured. It was absent in the
-  runs above because `MEMORY_STORE=none`. A pack tool named `search_memory` fails at build with
-  the harness's own message (tested; a pack tool named `read` was not tested).
-- `background_tasks=False` is a documented parameter of `create_harness` (signature in
-  `strands_harness/agent.py`). This repository does not set it and did not measure the effect, so
-  the claim that it removes `manage_background_task` is **not verified**.
-- The SDK Agent mode has none of the harness tools and no date block.
-
-Environment plugin: `create_harness` defaults to a built-in `environment` plugin. It put the
-platform, the date, the working directory and the full text of the process's `AGENTS.md` into the
-first user message. For this sample that was the repository's coding-agent guide and the server's
-paths. `build_agent` passes `builtin_plugins=[]` and adds a `ContextInjector` that writes only
-`<date>YYYY-MM-DD</date>`
-([Context Injector](https://strandsagents.com/docs/user-guide/sdk/plugins/context-injector/index.md)).
-Measured live (`gpt-4.1-mini`, toolbox, weather in Lisbon in May plus 200 USD to EUR): input tokens
-3594 before, 2608 after; total tokens 3706 before, 2715 after. The "after" run reported
-`cacheReadInputTokens` 1280, so part of the gap may be provider caching accounting; the injected
-text itself is what shrank. Asked for the date, working directory and platform, the model gave the
-date and said it had no access to the other two.
-
-## 3. The pack folder contract
-
-```
-my-pack/
-├── instructions.md          required: becomes the system prompt
-├── tools/
-│   ├── travel.py            @tool functions, loaded
-│   └── _helpers.py          starts with "_": private helper, NOT loaded, importable by tools
-└── skills/
-    └── packing-list/
-        ├── SKILL.md         required frontmatter: name, description
-        └── references/      files the SKILL.md tells the model to read
-```
-
-`tools/` rules (code in `01-agent/model_swap/agent.py`, `_pack_tools`; tests in
-`01-agent/tests/test_pack.py`). Running those tests against the base `agent.py` made 9 fail:
-relative pack dir, private helper (2 modes), duplicates (2 modes), a built-in name, a missing
-`instructions.md`, and the date block (2 modes). Two rules below are existing SDK behavior whose
-test also passes on the base code, and one has no test. The last column says which.
-
-| Rule | Behavior |
-|---|---|
-| Files are loaded as objects | `strands.tools.loader.load_tools_from_file_path` per file. Path strings would mark every tool dynamic and duplicates would be replaced silently. |
-| A file whose name starts with `_` | skipped. Use it for helpers; a tool file can import it. |
-| A public file with no `@tool` and no `TOOL_SPEC` | build fails with a `ValueError` that names the file |
-| Module-based tool (`TOOL_SPEC`) | needs a function named like the **file**, not like the spec name ([module based tools](https://strandsagents.com/docs/user-guide/sdk/tools/custom-tools/index.md)) |
-| The same tool name in two files | build fails with a `ValueError` naming both files, in all three modes |
-| A tool named like a harness built-in | the harness raises at construction (checked with `search_memory` with memory on, and `read`) |
-| No `tools/` folder | works: toolbox shows only the harness tools |
 
 `SKILL.md` frontmatter ([skills docs](https://strandsagents.com/docs/user-guide/harness/configure/skills/)):
 
@@ -535,7 +428,9 @@ def attach(agent, selector=select, owner_style=False):
         keep = selector(text)
         reg = event.agent.tool_registry
         reg.registry.clear()
-        reg.registry.update({n: t for n, t in full.items() if n in keep or (n not in PACK and not owner_style)})
+        reg.registry.update(
+            {n: t for n, t in full.items() if n in keep or (n not in PACK and not owner_style)}
+        )
 
     def restore(event: AfterInvocationEvent) -> None:
         event.agent.tool_registry.registry.clear()
