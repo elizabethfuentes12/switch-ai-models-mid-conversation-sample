@@ -15,7 +15,9 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   (instructions, `tools/`, `skills/`), `tests/` (offline unit tests, `live_swap.py` real check).
 - `docs/`: `ARCHITECTURE.md` (design, file justification), `API.md` (the contract every
   deployment serves), `TOOLS-AND-SKILLS.md` (the pack: what the model receives, how to add a tool or skill).
-- `02-web/`: static UI, no build step.
+- `02-web/`: static UI, no build step: `index.html`, `app.js`, `style.css`, `config.json` (API base and
+  OIDC settings, no secrets), `screenshots/`. Open it through a server, not `file://`. The frog is the
+  official Strands frog (paths of strandsagents.com/favicon.svg) and the palette is the site's.
 - `03-open-source/`: FastAPI `server/`, OpenTofu `04-opentofu/` (ECS Fargate + Ollama sidecar).
 - `04-aws/`: CDK stacks `01-base`, `02-lambda`, `03-agentcore`.
 - `05-evals/`: `runs/` (evidence of each real run), later the evals.
@@ -99,4 +101,7 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Skill loading is model-dependent (older table in `docs/TOOLS-AND-SKILLS.md` section 8).
 - `03-open-source/server/app.py` (FastAPI SSE adapter) written and verified locally with the real
   four-provider check over HTTP; uses FastAPI's own `EventSourceResponse` and `max_body_size`.
-- Not verified yet: every deployment (phases 2 to 5), the web UI, Strands Box. See `PLAN.md`.
+- Phase 3 (web UI) verified locally on 2026-12-24 in Chrome with real models in the three modes
+  (evidence `05-evals/runs/2026-12-24-web-local.md`). Sign-in tested only against a stub identity
+  provider; not yet against Cognito, AWS or ECS.
+- Not verified yet: every deployment (phases 2, 4, 5), Strands Box. See `PLAN.md`.

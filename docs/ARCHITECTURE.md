@@ -219,6 +219,7 @@ ends with an event).
 | `model_swap/runner.py` | `run_turn`: validate, get agent, switch model, stream, add metrics; `describe_agent(mode)`: the live agent's tools and the pack's skills | the part the SDK does not provide: trust-boundary checks, per-session cache, wire events and the numbers the UI shows |
 | `model_swap/api.py` | `handle(body)`: the `action` dispatch of [API.md](./API.md) | one contract for three adapters, so none of them repeats input checks or routing |
 | `model_swap/telemetry.py` | starts Strands' OTLP export when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | the documented `StrandsTelemetry().setup_otlp_exporter()`; configuration stays in the standard `OTEL_*` variables |
+| `02-web/config.json` | API base URL, invocations path and public OIDC settings | the same static files serve every deployment without a rebuild; it holds no secret (public client, PKCE) |
 | `model_swap/models.json` | the allowlist data | data, not code, so a deployer edits a file instead of Python |
 | `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`). Not in the wheel: deployments copy it |
 | `tests/show_agent.py` | opt-in script (not collected by pytest): prints the tool names, schema keys and system prompt of each mode, offline; live with one prompt it also prints the `<available_skills>` block, tool calls and usage | the documentation claims about what the model is given come from its output; it needs no dependency beyond the package |
