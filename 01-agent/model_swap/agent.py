@@ -34,7 +34,9 @@ _PACKS = Path(__file__).resolve().parents[1] / "packs"
 def pack_dir() -> Path:
     """The pack in use: ``AGENT_PACK_DIR`` (any folder) or ``packs/$AGENT_PACK`` (default travel)."""
     custom = os.environ.get("AGENT_PACK_DIR")
-    return Path(custom) if custom else _PACKS / os.environ.get("AGENT_PACK", "travel")
+    # resolve(): the skill <location> shown to the model is built from this path and the harness `read`
+    # tool rejects relative paths. The default (_PACKS) is already absolute.
+    return Path(custom).resolve() if custom else _PACKS / os.environ.get("AGENT_PACK", "travel")
 
 
 def _pack_tools(pack: Path) -> list:

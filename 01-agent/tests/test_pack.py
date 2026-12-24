@@ -1,5 +1,6 @@
 """Adding a tool file or a skill folder changes the agent with no code change."""
 
+import re
 import shutil
 import tomllib
 from datetime import date
@@ -73,6 +74,17 @@ async def test_new_skill_folder_is_offered_to_the_model(fakes, monkeypatch, tmp_
     await collect("b1", "what should I pack?", "builder", A)
     prompt = fakes[A].seen_system_prompts[0]
     assert "packing-list" in prompt and "budget-check" in prompt and "trip-itinerary" in prompt
+
+
+async def test_relative_agent_pack_dir_gives_the_model_absolute_skill_locations(fakes, monkeypatch, tmp_path):
+    # The harness `read` tool rejects relative paths, and the skill <location> is built from pack_dir().
+    shutil.copytree(TRAVEL, tmp_path / "rel-pack")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENT_PACK_DIR", "rel-pack")
+    assert pack_dir().is_absolute()
+    await collect("r1", "plan an itinerary", "builder", A)
+    locations = re.findall(r"<location>(.*?)</location>", fakes[A].seen_system_prompts[0])
+    assert locations and all(Path(p).is_absolute() for p in locations)
 
 
 def pack_copy(monkeypatch, tmp_path):
