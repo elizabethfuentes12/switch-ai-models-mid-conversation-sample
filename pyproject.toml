@@ -24,6 +24,10 @@ mem0 = ["mem0-strands"]
 where = ["01-agent"]
 include = ["model_swap*"]
 
+# models.json is read at runtime by registry.py; without this a non-editable install lacks it.
+[tool.setuptools.package-data]
+model_swap = ["models.json"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

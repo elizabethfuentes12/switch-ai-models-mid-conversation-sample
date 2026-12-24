@@ -77,6 +77,11 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
         raise ValueError(f"mode must be one of {MODES}")
     pack = pack_dir()
     model = build_model(model_spec)
+    if not (pack / "instructions.md").is_file():
+        raise FileNotFoundError(
+            f"{pack / 'instructions.md'} not found: set AGENT_PACK_DIR to a pack folder "
+            "(instructions.md, tools/, skills/)"
+        )
     instructions = (pack / "instructions.md").read_text()
     common = {"model": model, "session": session_manager(session_id), "callback_handler": None}
     harness = {"builtin_plugins": [], "plugins": [_today()]}

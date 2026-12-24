@@ -120,6 +120,18 @@ def test_pack_tool_named_like_a_harness_builtin_raises(fakes, monkeypatch, tmp_p
         build_agent("toolbox", A, "d2")
 
 
+def test_pack_without_instructions_says_how_to_point_at_one(fakes, monkeypatch, tmp_path):
+    pack = pack_copy(monkeypatch, tmp_path)
+    (pack / "instructions.md").unlink()
+    with pytest.raises(FileNotFoundError, match="AGENT_PACK_DIR"):
+        build_agent("toolbox", A, "i1")
+
+
+def test_models_json_is_declared_as_package_data():
+    pyproject = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+    assert "models.json" in pyproject["tool"]["setuptools"]["package-data"]["model_swap"]
+
+
 async def test_model_sees_the_date_and_not_the_host_agents_md(fakes, monkeypatch, tmp_path):
     marker = "UNIQUE-HOST-AGENTS-MARKER"
     (tmp_path / "AGENTS.md").write_text(f"# AGENTS.md\n{marker}\n")
