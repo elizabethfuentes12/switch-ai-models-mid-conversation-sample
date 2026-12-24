@@ -52,12 +52,17 @@ def _storage(backend: str):
     if backend == "s3":
         from strands.storage import S3Storage
 
-        return S3Storage(_need("STATE_S3_BUCKET", "s3"), prefix=os.environ.get("STATE_S3_PREFIX", ""),
-                         region_name=os.environ.get("AWS_REGION"))
+        return S3Storage(
+            _need("STATE_S3_BUCKET", "s3"),
+            prefix=os.environ.get("STATE_S3_PREFIX", ""),
+            region_name=os.environ.get("AWS_REGION"),
+        )
     if backend == "dynamodb":
         from strands_dynamodb_storage import DynamoDBStorage
 
-        return DynamoDBStorage(_need("STATE_DYNAMODB_TABLE", "dynamodb"), region_name=os.environ.get("AWS_REGION"))
+        return DynamoDBStorage(
+            _need("STATE_DYNAMODB_TABLE", "dynamodb"), region_name=os.environ.get("AWS_REGION")
+        )
     raise BackendConfigError(f"unknown backend {backend!r}")
 
 

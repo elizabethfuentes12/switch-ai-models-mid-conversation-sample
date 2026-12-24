@@ -76,7 +76,10 @@ def _allowlist_path() -> Path:
 
 def load_allowlist() -> tuple[str, list[ModelInfo]]:
     data = json.loads(_allowlist_path().read_text())
-    models = [ModelInfo(spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api")) for m in data["models"]]
+    models = [
+        ModelInfo(spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api"))
+        for m in data["models"]
+    ]
     return data.get("default", models[0].spec), models
 
 
@@ -103,7 +106,7 @@ def _ollama_host() -> str:
 
 def _ollama_models() -> set[str]:
     try:
-        with urllib.request.urlopen(f"{_ollama_host()}/api/tags", timeout=0.6) as response:  # noqa: S310
+        with urllib.request.urlopen(f"{_ollama_host()}/api/tags", timeout=0.6) as response:
             return {m["name"] for m in json.load(response).get("models", [])}
     except Exception:  # noqa: BLE001 - unreachable host simply means unavailable
         return set()

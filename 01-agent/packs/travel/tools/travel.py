@@ -13,13 +13,32 @@ from strands import tool
 
 # Rough one-way economy price bands (USD) by route length class.
 _REGION = {
-    "new york": "NA", "san francisco": "NA", "seattle": "NA", "mexico city": "NA",
-    "london": "EU", "paris": "EU", "madrid": "EU", "rome": "EU", "lisbon": "EU",
-    "tokyo": "AS", "seoul": "AS", "bangkok": "AS", "singapore": "AS",
-    "buenos aires": "SA", "bogota": "SA", "santiago": "SA", "lima": "SA",
+    "new york": "NA",
+    "san francisco": "NA",
+    "seattle": "NA",
+    "mexico city": "NA",
+    "london": "EU",
+    "paris": "EU",
+    "madrid": "EU",
+    "rome": "EU",
+    "lisbon": "EU",
+    "tokyo": "AS",
+    "seoul": "AS",
+    "bangkok": "AS",
+    "singapore": "AS",
+    "buenos aires": "SA",
+    "bogota": "SA",
+    "santiago": "SA",
+    "lima": "SA",
 }
-_BAND = {("NA", "NA"): (180, 380), ("NA", "EU"): (420, 780), ("NA", "AS"): (650, 1250),
-         ("NA", "SA"): (380, 760), ("EU", "AS"): (520, 980), ("EU", "SA"): (560, 980)}
+_BAND = {
+    ("NA", "NA"): (180, 380),
+    ("NA", "EU"): (420, 780),
+    ("NA", "AS"): (650, 1250),
+    ("NA", "SA"): (380, 760),
+    ("EU", "AS"): (520, 980),
+    ("EU", "SA"): (560, 980),
+}
 _AIRLINES = ["Aurora Air", "Meridian", "Skyline", "Condor Pacific", "Nimbus"]
 
 # (low C, high C, rain days per month) by city and month number.
@@ -34,12 +53,33 @@ _CLIMATE = {
     "rome": {6: (16, 29, 5), 12: (5, 13, 9)},
     "new york": {6: (18, 27, 11), 12: (0, 6, 11)},
 }
-_NIGHTLY = {"tokyo": 140, "paris": 170, "london": 190, "new york": 220, "bangkok": 70, "lima": 65,
-            "madrid": 110, "rome": 130, "lisbon": 105, "buenos aires": 75}
+_NIGHTLY = {
+    "tokyo": 140,
+    "paris": 170,
+    "london": 190,
+    "new york": 220,
+    "bangkok": 70,
+    "lima": 65,
+    "madrid": 110,
+    "rome": 130,
+    "lisbon": 105,
+    "buenos aires": 75,
+}
 
 # USD per 1 unit of currency.
-_USD_PER = {"USD": 1.0, "EUR": 1.08, "GBP": 1.27, "JPY": 0.0067, "THB": 0.028, "PEN": 0.27,
-            "ARS": 0.001, "MXN": 0.054, "COP": 0.00025, "CLP": 0.0011, "KRW": 0.00072}
+_USD_PER = {
+    "USD": 1.0,
+    "EUR": 1.08,
+    "GBP": 1.27,
+    "JPY": 0.0067,
+    "THB": 0.028,
+    "PEN": 0.27,
+    "ARS": 0.001,
+    "MXN": 0.054,
+    "COP": 0.00025,
+    "CLP": 0.0011,
+    "KRW": 0.00072,
+}
 
 
 def _seed(*parts: str) -> int:
@@ -47,7 +87,9 @@ def _seed(*parts: str) -> int:
 
 
 @tool
-def search_flights(origin: str, destination: str, depart_date: str, max_price_usd: float | None = None) -> list[dict]:
+def search_flights(
+    origin: str, destination: str, depart_date: str, max_price_usd: float | None = None
+) -> list[dict]:
     """Search one-way economy flights between two cities.
 
     Args:
@@ -62,14 +104,16 @@ def search_flights(origin: str, destination: str, depart_date: str, max_price_us
     options = []
     for i in range(3):
         price = low + (seed >> (8 * i)) % (high - low)
-        options.append({
-            "airline": _AIRLINES[(seed >> (4 * i)) % len(_AIRLINES)],
-            "route": f"{origin} -> {destination}",
-            "date": depart_date,
-            "depart_hour": 6 + (seed >> (3 * i)) % 15,
-            "stops": (seed >> i) % 2,
-            "price_usd": float(price),
-        })
+        options.append(
+            {
+                "airline": _AIRLINES[(seed >> (4 * i)) % len(_AIRLINES)],
+                "route": f"{origin} -> {destination}",
+                "date": depart_date,
+                "depart_hour": 6 + (seed >> (3 * i)) % 15,
+                "stops": (seed >> i) % 2,
+                "price_usd": float(price),
+            }
+        )
     options = sorted(options, key=lambda o: o["price_usd"])
     if max_price_usd is not None:
         options = [o for o in options if o["price_usd"] <= max_price_usd]
@@ -88,8 +132,15 @@ def search_hotels(city: str, nights: int, max_price_per_night_usd: float | None 
     base = _NIGHTLY.get(city.lower(), 120)
     seed = _seed(city, str(nights))
     tiers = [("Budget stay", 0.55), ("Central comfort", 1.0), ("Boutique", 1.45)]
-    rows = [{"name": f"{name} {city.title()}", "price_per_night_usd": round(base * f + seed % 9, 2),
-             "total_usd": round((base * f + seed % 9) * nights, 2), "nights": nights} for name, f in tiers]
+    rows = [
+        {
+            "name": f"{name} {city.title()}",
+            "price_per_night_usd": round(base * f + seed % 9, 2),
+            "total_usd": round((base * f + seed % 9) * nights, 2),
+            "nights": nights,
+        }
+        for name, f in tiers
+    ]
     if max_price_per_night_usd is not None:
         rows = [r for r in rows if r["price_per_night_usd"] <= max_price_per_night_usd]
     return rows
@@ -106,13 +157,26 @@ def get_weather(city: str, month: int) -> dict:
     table = _CLIMATE.get(city.lower(), {})
     if month in table:
         low, high, rain = table[month]
-        return {"city": city, "month": month, "low_c": low, "high_c": high, "rain_days": rain, "source": "climate normals"}
+        return {
+            "city": city,
+            "month": month,
+            "low_c": low,
+            "high_c": high,
+            "rain_days": rain,
+            "source": "climate normals",
+        }
     near = min(table, key=lambda m: abs(m - month)) if table else None
     if near is None:
         return {"city": city, "month": month, "error": "no climate data for this city"}
     low, high, rain = table[near]
-    return {"city": city, "month": month, "low_c": low, "high_c": high, "rain_days": rain,
-            "source": f"estimate from month {near}"}
+    return {
+        "city": city,
+        "month": month,
+        "low_c": low,
+        "high_c": high,
+        "rain_days": rain,
+        "source": f"estimate from month {near}",
+    }
 
 
 @tool
@@ -128,5 +192,11 @@ def convert_currency(amount: float, from_currency: str, to_currency: str) -> dic
     if f not in _USD_PER or t not in _USD_PER:
         return {"error": f"unsupported currency; supported: {sorted(_USD_PER)}"}
     value = amount * _USD_PER[f] / _USD_PER[t]
-    return {"amount": amount, "from": f, "to": t, "result": round(value, 2), "rate": round(_USD_PER[f] / _USD_PER[t], 6),
-            "source": "fixed reference rates"}
+    return {
+        "amount": amount,
+        "from": f,
+        "to": t,
+        "result": round(value, 2),
+        "rate": round(_USD_PER[f] / _USD_PER[t], 6),
+        "source": "fixed reference rates",
+    }

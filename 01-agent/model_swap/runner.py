@@ -106,13 +106,25 @@ def _blocks(message: dict[str, Any]) -> list[dict[str, Any]]:
     for block in message.get("content", []):
         if "toolUse" in block:
             use = block["toolUse"]
-            events.append({"type": "tool_use", "id": use["toolUseId"], "name": use["name"],
-                           "input": use.get("input", {})})
+            events.append(
+                {
+                    "type": "tool_use",
+                    "id": use["toolUseId"],
+                    "name": use["name"],
+                    "input": use.get("input", {}),
+                }
+            )
         elif "toolResult" in block:
             res = block["toolResult"]
             text = " ".join(str(c.get("text", c)) for c in res.get("content", []))
-            events.append({"type": "tool_result", "id": res["toolUseId"], "status": res.get("status", "success"),
-                           "text": redact(text[:_TOOL_RESULT_CHARS])})
+            events.append(
+                {
+                    "type": "tool_result",
+                    "id": res["toolUseId"],
+                    "status": res.get("status", "success"),
+                    "text": redact(text[:_TOOL_RESULT_CHARS]),
+                }
+            )
     return events
 
 
@@ -129,7 +141,8 @@ def _metrics(agent: Agent, result: Any, spec: str, started: float) -> dict[str, 
     if info.show_tokens:
         # Per invocation: the UI sums these per model across turns.
         event["usage_by_model"] = [
-            {"model": f"{u.provider_name}/{u.model_id}", **u.usage} for u in result.invocation_context.usage_by_model
+            {"model": f"{u.provider_name}/{u.model_id}", **u.usage}
+            for u in result.invocation_context.usage_by_model
         ]
         cost = GenAIPricesEstimator().estimate(result)
         event["cost_usd"] = cost.total_usd
@@ -146,7 +159,12 @@ async def run_turn(session_id: str, prompt: str, mode: str, model_spec: str) -> 
         return
 
     if previous:
-        yield {"type": "model_switched", "from": previous, "to": model_spec, "messages_kept": len(agent.messages)}
+        yield {
+            "type": "model_switched",
+            "from": previous,
+            "to": model_spec,
+            "messages_kept": len(agent.messages),
+        }
 
     started, result = time.perf_counter(), None
     try:
@@ -161,6 +179,6 @@ async def run_turn(session_id: str, prompt: str, mode: str, model_spec: str) -> 
         yield {"type": "result", "stop_reason": result.stop_reason}
         yield _metrics(agent, result, model_spec, started)
         yield {"type": "memory", **state.describe()}
-    except Exception as error:  # noqa: BLE001 - the stream must end with an event, not a traceback
+    except Exception as error:
         logger.exception("turn failed")
         yield {"type": "error", "message": redact(f"{type(error).__name__}: {error}")}

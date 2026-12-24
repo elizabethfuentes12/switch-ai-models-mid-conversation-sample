@@ -48,10 +48,26 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
     common = {"model": model, "session": session_manager(session_id), "callback_handler": None}
 
     if mode == "toolbox":
-        return create_harness(**common, instructions=instructions, tools=_tool_files(pack),
-                              builtin_tools=[], skills=False, memory=memory_option())
+        return create_harness(
+            **common,
+            instructions=instructions,
+            tools=_tool_files(pack),
+            builtin_tools=[],
+            skills=False,
+            memory=memory_option(),
+        )
     if mode == "builder":
-        return create_harness(**common, instructions=instructions, builtin_tools=["read", "programmatic_tool_caller"],
-                              skills=str(pack / "skills"), memory=memory_option())
-    return Agent(model=model, tools=_tool_files(pack), system_prompt=instructions,
-                 session_manager=common["session"], callback_handler=None)
+        return create_harness(
+            **common,
+            instructions=instructions,
+            builtin_tools=["read", "programmatic_tool_caller"],
+            skills=str(pack / "skills"),
+            memory=memory_option(),
+        )
+    return Agent(
+        model=model,
+        tools=_tool_files(pack),
+        system_prompt=instructions,
+        session_manager=common["session"],
+        callback_handler=None,
+    )
