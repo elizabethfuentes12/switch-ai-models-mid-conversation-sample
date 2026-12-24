@@ -52,7 +52,10 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Secrets scan: `gitleaks detect --source . --redact` (runs in pre-commit too).
 - Open-source server locally: `uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080`
   (serves `02-web/` at `/` when it exists; `live_swap.py --url http://127.0.0.1:8080` passed on 2026-12-24).
-- Per-track run and deploy commands live in each track's README once the track exists.
+- AWS track: deploy, test, token and destroy commands in `04-aws/README.md` (its own `04-aws/AGENTS.md`).
+  The Lambda zip leaves out the OpenTelemetry packages (the ADOT layer ships them); the AgentCore zip
+  takes OpenTelemetry, `protobuf` and `pyyaml` from `aws-opentelemetry-distro`, not from `uv.lock`.
+- Open-source track commands: `03-open-source/README.md`.
 
 ## Conventions
 
@@ -119,5 +122,8 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   with real OpenAI, Anthropic, Bedrock and Ollama (evidence `05-evals/runs/2026-12-24-local-coding.md`,
   including the Ollama truncation finding). `runner` stores the last model in `agent.state`, so a new
   process (cold start, new AgentCore session) still reports `model_switched`.
+- Phases 4 and 5 deployed on 2026-12-24 (stacks `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore`,
+  us-east-1): 401 without a token, `live_swap.py --url` green on both, history across cold starts,
+  traces with every model, no key in logs. Deployed with the travel pack, before the coding pack.
 - Not verified yet: Strands Box on any target, the open-source deployment (phase 2), the AWS stacks
   with the coding pack. See `PLAN.md`.

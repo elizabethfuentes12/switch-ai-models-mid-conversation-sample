@@ -62,7 +62,7 @@ unauthenticated call rejected, and no key in events, logs or traces. Real models
 - Gate: tested in a real browser against every deployment; screenshots inspected.
 - Needs: the contract (phase 1).
 
-### 4. AWS track, base and version A (`04-aws/01-base`, `02-lambda`), AWS CDK only
+### 4. AWS track, base and version A (`04-aws/01-base`, `02-lambda`), AWS CDK only (done 2026-12-24, travel pack)
 - `01-base`: Amazon Cognito, Amazon S3 + Amazon CloudFront for the UI.
 - `02-lambda`: Amazon API Gateway (Cognito authorizer) to an AWS Lambda handler (zip, no Docker,
   no FastAPI), Amazon DynamoDB session store, AWS Secrets Manager for the provider keys, traces
@@ -70,7 +70,7 @@ unauthenticated call rejected, and no key in events, logs or traces. Real models
 - Gate: `cdk synth` and `cdk-nag` clean, then the common gate.
 - Needs: phase 1.
 
-### 5. AWS version B (`04-aws/03-agentcore`), AWS CDK only
+### 5. AWS version B (`04-aws/03-agentcore`), AWS CDK only (done 2026-12-24, travel pack)
 - Amazon Bedrock AgentCore Runtime (code deploy, JWT authorizer from the phase 4 Cognito),
   traces through the runtime's OpenTelemetry integration.
 - Needs: phase 4 `01-base`.
@@ -93,7 +93,8 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
   no Docker. Open source: open-source projects only (Strands, FastAPI, Ollama, MCP, OpenTelemetry,
   Jaeger), infrastructure in OpenTofu, tested on ECS Fargate.
 - Streaming is SSE where the target supports it (FastAPI, AgentCore); the Lambda version
-  returns one JSON document, as the Strands Lambda guide documents.
+  returns one JSON document: managed Python Lambda runtimes cannot stream a response, and the
+  Strands Lambda guide does not stream.
 - One contract for every target ([docs/API.md](docs/API.md)): `POST /invocations` with an
   `action`, `GET /ping`, because AgentCore Runtime has only those two routes.
 - Providers tested for real: OpenAI, Anthropic, Amazon Bedrock, Ollama. Others were removed
@@ -106,5 +107,7 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
 
 ## Open points
 
-- H1: CloudFront in front of the AgentCore Runtime endpoint is not documented; verify at first
-  deploy.
+- H1 resolved: CloudFront in front of the AgentCore Runtime endpoint is not documented, so the UI
+  calls the runtime URL directly with the Cognito token (AgentCore answers CORS preflight with `*`;
+  the token is still required).
+- Redeploy phases 4 and 5 with the coding pack; Strands Box on AgentCore Runtime for builder `shell`.

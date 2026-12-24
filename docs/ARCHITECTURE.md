@@ -356,60 +356,60 @@ environment variable and off by default.
 
 ## 5. AWS track
 
-Shared base stack: S3 + CloudFront for the static UI, Cognito for sign-in.
+AWS CDK only, three Python CDK apps in `04-aws/` (deployed 2026-12-24, us-east-1). Commands,
+costs and every page followed are in [04-aws/README.md](../04-aws/README.md).
 
-### Version A: agent in Lambda
+### Base (`ModelSwapBase`)
+
+Cognito user pool with a public PKCE client for the web UI and a password client for scripted
+tokens; private S3 bucket behind CloudFront (OAC) for the UI; Secrets Manager secrets for the
+provider keys (written from the shell by `set-provider-keys.py`) and the test user's generated
+password.
+
+### Version A: agent in Lambda (`ModelSwapLambda`)
 
 ```mermaid
 flowchart LR
     BR[Browser] -->|static UI| CF[CloudFront] --> S3[(S3<br/>private, OAC)]
-    BR -->|POST + JWT| APIGW[API Gateway HTTP API<br/>JWT authorizer, CORS]
-    COG[Cognito user pool] -. issues JWT, authorizer validates .-> APIGW
-    APIGW --> LAM[Lambda<br/>Python 3.13, harness agent]
-    LAM --> DDB[(DynamoDB<br/>sessions + memory)]
+    BR -->|POST /invocations + Cognito token| APIGW[API Gateway REST API<br/>Cognito authorizer, CORS = UI origin]
+    APIGW --> LAM[Lambda handler.py<br/>Python 3.13 arm64 zip, no FastAPI]
+    LAM --> DDB[(DynamoDB<br/>session snapshots)]
     LAM --> SEC[Secrets Manager<br/>provider keys]
     LAM --> MOD[Bedrock or provider APIs]
+    LAM --> XR[ADOT layer<br/>traces to CloudWatch]
 ```
 
-| Service | Why it is here and nothing smaller works | Source |
+| Piece | Why it is here | Source |
 |---|---|---|
-| S3 + CloudFront | host a static UI privately with HTTPS | standard OAC pattern |
-| Cognito | issues the JWT the API authorizer checks; hosted UI means no auth code | [JWT authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html) |
-| API Gateway HTTP API | validates the JWT with zero code and configures CORS declaratively; limit: 30-second integration timeout, which is why version B exists | same |
-| Lambda | runs the agent per request; no idle cost | [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/) |
-| DynamoDB | Lambda keeps no state between invocations, so the session and memory storage must be external; `strands-dynamodb-storage` is AWS-maintained and covers sessions, memory and vector search in one table | Strands integrations catalog |
-| Secrets Manager | provider API keys | section 3 |
+| API Gateway REST API + Cognito authorizer | validates the token with no code; 29 s integration timeout fits the measured turns (slowest 15 s) | [Cognito authorizer](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html) |
+| `handler.py` | parses the proxy event, calls `api.handle`, returns `{"events": [...]}`: managed Python runtimes cannot stream | [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/) |
+| DynamoDB | Lambda keeps no state, so the session snapshot (history and the last model) is external | `strands-dynamodb-storage` |
+| ADOT layer | OpenTelemetry to CloudWatch the documented way; the zip leaves those packages out | CloudWatch OpenTelemetry guide |
 
-Not used: AppSync, a dispatcher Lambda, WAF. Cognito already gates every call; HTTP API
-throttling and Lambda reserved concurrency bound spend.
+Code execution: no documented Strands Box path for a zip function, so builder runs code only in
+the Monty sandbox ([Running code](#running-code)).
 
-### Version B: agent in AgentCore Runtime
+### Version B: agent in AgentCore Runtime (`ModelSwapAgentCore`)
 
 ```mermaid
 flowchart LR
     BR[Browser] -->|static UI| CF[CloudFront] --> S3[(S3)]
-    BR -->|POST /invocations + JWT| CF
-    CF -->|origin: AgentCore Runtime endpoint| RT[AgentCore Runtime<br/>customJwtAuthorizer = Cognito]
-    COG[Cognito] -. discoveryUrl .-> RT
-    RT --> MEM[(AgentCore Memory<br/>short and long term)]
+    BR -->|POST runtime URL + Cognito token| RT[AgentCore Runtime<br/>code deploy, JWT authorizer = Cognito]
+    RT --> DDB[(DynamoDB<br/>session snapshots)]
     RT --> SEC[Secrets Manager]
     RT --> MOD[Bedrock or provider APIs]
 ```
 
-| Service | Why | Source |
+| Piece | Why | Source |
 |---|---|---|
-| AgentCore Runtime | per-session isolated microVM, SSE streaming, long runs, JWT inbound auth with no auth code | [runtime auth](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html), [HTTP contract](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html) |
-| AgentCore Memory | the managed session and long-term store for runtime sessions; Strands has both a session manager and a `MemoryStore` for it | [session manager](https://strandsagents.com/docs/integrations/session-managers/agentcore-memory/), [memory store](https://strandsagents.com/docs/integrations/memory-stores/agentcore-memory-store/) |
-| CloudFront as the runtime's front door | same origin as the UI, so no CORS; forwards `Authorization` | hypothesis, see below |
-| Cognito | the `customJwtAuthorizer` discovery URL and allowed client | runtime auth doc |
+| `aws_bedrockagentcore.Runtime` (aws-cdk-lib) | code deploy of the zip, JWT inbound auth with no auth code, SSE | [runtime auth](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html), [HTTP contract](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html) |
+| `entrypoint.py` | `BedrockAgentCoreApp` around `api.handle` | Strands AgentCore guide |
+| DynamoDB | a new runtime session (new microVM) rebuilds the conversation and the last model from it | same store as version A |
 
-**Hypothesis H1 (verify at first deploy):** CloudFront can front the AgentCore Runtime endpoint
-(origin path `/runtimes/<escaped-arn>`, behavior `/invocations*`, `Authorization` and the
-session-id header forwarded, caching disabled) and pass SSE through. The documentation shows the
-invoke URL and bearer-token call but says nothing about CORS or CloudFront, so this is not
-documented behavior. Test: `curl -N` with a Cognito token through the distribution. Fallbacks, in
-order: call the runtime endpoint directly from the browser if it answers CORS preflight; a
-Lambda proxy calling `InvokeAgentRuntime`.
+H1 is closed: CloudFront in front of the runtime is not documented, so the UI calls the runtime
+URL directly with the token. AgentCore answers the CORS preflight itself with `*`; the token is
+still required on every call. Code execution: Strands Box inside the runtime is documented and is
+the planned way to give builder a confined `shell` here.
 
 ### Optional AWS stacks
 
