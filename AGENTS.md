@@ -125,13 +125,19 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Phases 4 and 5 deployed on 2026-12-24 (stacks `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore`,
   us-east-1): 401 without a token, `live_swap.py --url` green on both, history across cold starts,
   traces with every model, no key in logs. Deployed with the travel pack, before the coding pack.
-- Phase 2 deployed on 2026-12-24 (`03-open-source/04-opentofu`, ECS Fargate behind CloudFront and an
-  internal ALB; Caddy basic auth with a generated bcrypt password; Ollama on loopback; Jaeger in the
-  task): 401 without the password, `live_swap.py --url` green in three modes on the first deploy.
+- Phase 2 redeployed on 2026-12-24 with the coding pack (`03-open-source/04-opentofu`, images built by
+  AWS CodeBuild, ECS Fargate ARM64 8 vCPU / 16 GB behind CloudFront and an internal ALB; Caddy basic
+  auth, password in Secrets Manager `model-swap-oss/auth`): 401 without or with a wrong password,
+  `live_swap.py --url https://agent:<password>@<domain>` green in three modes, Ollama `truncated = 0`
+  with `n_ctx` 16384, MCP tools present, no key in logs or traces. The old Ollama image with Ollama's
+  identity key was deleted from ECR. Evidence `05-evals/runs/2026-12-24-oss-fargate.md`.
+  Ollama on Fargate CPU is slow on coding prompts: 280 to 1,185 s per turn (`qwen3:4b` writes long
+  reasoning; `think: false` did not shorten it in a local test). Cost left running: about 8.3 USD per day.
   The OpenTofu state is local and gitignored in `03-open-source/04-opentofu/`: do not delete it.
-  Pending: rebuild the Ollama image (the deployed one predates removing Ollama's identity key from
-  the image) and redeploy with the coding pack and `num_ctx`.
+  Strands Box cannot run on Fargate (needs namespaces and seccomp/AppArmor settings Fargate does not allow);
+  the documented alternative is EKS on EC2.
 - All work is on `main`; no worktrees or folders outside the repository. Local tooling (Playwright
   venv, Jaeger binary, logs, frames) lives in `.scratch/` (gitignored).
-- Not verified yet: Strands Box on any target, the AWS and open-source stacks with the coding pack.
-  See `PLAN.md`.
+- AWS stacks redeployed with the coding pack: `live_swap.py --url` green on Lambda and AgentCore (logs in
+  `.scratch/logs`, final report pending). Strands Box on AgentCore in progress.
+- Not verified yet: Strands Box on any target. See `PLAN.md`.
