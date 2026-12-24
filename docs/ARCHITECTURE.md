@@ -18,12 +18,13 @@ change-model-same-context-sample/
 ├── README.md              what this is, which plan to pick
 ├── PLAN.md                ordered work list with gates
 ├── AGENTS.md              guide for coding agents working in this repo
-├── docs/                  ARCHITECTURE.md (this file), methodology, diagrams source
+├── docs/                  ARCHITECTURE.md (this file), TOOLS-AND-SKILLS.md (the pack in detail),
+│                          methodology, diagrams source
 ├── images/                exported diagrams and screenshots used by the READMEs
 │
 ├── 01-agent/              PLAN 1: the agent, shared by every other plan
 │   ├── model_swap/        registry, secrets, state, runner, agent builder (Python package)
-│   ├── packs/travel/      instructions.md, tools/ (Toolbox), skills/ (Builder)
+│   ├── packs/travel/      instructions.md, tools/ (Toolbox), skills/ (Builder); not part of the wheel
 │   └── tests/
 │
 ├── 02-web/                PLAN 2: static UI (index.html, app.js, style.css), no build step
@@ -81,7 +82,7 @@ behavior.
 |---|---|---|
 | Reason-act loop, reasoning on, tuned system prompt | harness defaults ([overview](https://strandsagents.com/docs/user-guide/harness/)) | none |
 | Domain identity | `instructions=` ([tools and instructions](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | one markdown file per pack |
-| Custom tools (Toolbox) | `@tool` functions passed in `tools=`; SDK also supports `load_tools_from_directory` hot reload | the travel tools themselves, nothing else |
+| Custom tools (Toolbox) | `@tool` functions passed in `tools=` ([using tools](https://strandsagents.com/docs/user-guide/sdk/tools/using-tools/index.md)); the SDK also offers `load_tools_from_directory` hot reload for `./tools/`, which this sample does not use | the travel tools themselves; `agent.py` loads each pack file as an object, section 1b |
 | Arithmetic | harness built-in `programmatic_tool_caller` (runs Python in a sandbox); `calculator` and `current_time` no longer exist in `strands-agents-tools` 0.9.0 | none: name in `builtin_tools=` |
 | Skills (Builder) | `skills=` pointing at a directory of `SKILL.md` folders ([skills](https://strandsagents.com/docs/user-guide/harness/configure/skills/), [agentskills.io](https://agentskills.io)) | the example skills themselves |
 | Built-in file and web tools | `builtin_tools=` list ([tools](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | a list of names |
@@ -97,9 +98,9 @@ behavior.
 
 | Mode | Built with | Why it exists |
 |---|---|---|
-| **Toolbox** | harness + your `@tool` functions, no skills | "I have ready capabilities" |
+| **Toolbox** | harness + your `@tool` functions, no skills, `builtin_tools=[]`; the harness still adds `retrieve_context` and `manage_background_task` (and `search_memory` when a memory store is set) | "I have ready capabilities" |
 | **Builder** | harness + a skills directory; built-ins `read` and `programmatic_tool_caller` only | "I have domain knowledge to teach"; skills are instructions plus references loaded on demand, so the agent stays small until it needs them |
-| **SDK Agent** | bare `strands.Agent` with the same tools | contrast: the same model and question without the harness shows what the harness adds ([SDK-only skills example](https://strandsagents.com/docs/user-guide/harness/configure/skills/)) |
+| **SDK Agent** | bare `strands.Agent` with the same tools: no harness tools, no date block | contrast: the same model and question without the harness shows what the harness adds ([SDK-only skills example](https://strandsagents.com/docs/user-guide/harness/configure/skills/)) |
 
 The names Toolbox and Builder are UI labels for the two extension axes the harness documents
 (`tools=` and `skills=`); they are not harness class names.
@@ -144,6 +145,32 @@ Not built, on purpose: a custom escalation middleware and a router. The SDK ship
 (failover, classifier) for that need; it is not required to show the switch and adds a second
 concept to explain. The README links to it.
 
+## 1b. Tools and skills: how the pack reaches the agent
+
+Detail, worked examples and evidence: [TOOLS-AND-SKILLS.md](./TOOLS-AND-SKILLS.md). The short version:
+
+```mermaid
+flowchart LR
+    P[Pack folder] --> B[build_agent]
+    B --> TB[Toolbox: pack tools + 2 harness tools]
+    B --> BU[Builder: read, programmatic_tool_caller, skills + 2 harness tools]
+    B --> SD[SDK Agent: pack tools only]
+    BU -. available_skills block added on first invocation .-> SP[System prompt]
+    BU -. skills tool returns the SKILL.md body .-> M[Model]
+    BU -. read tool returns references, absolute path .-> M
+```
+
+| Question | Answer (each verified by a run) |
+|---|---|
+| How does a skill body reach the model? | The `skills` tool returns it. `read` is only for the files it points to. |
+| When is `<available_skills>` in the system prompt? | After the first invocation, not after `build_agent`. |
+| Which tools does the harness always add? | `retrieve_context` and `manage_background_task`; `search_memory` when memory is on. |
+| How are pack tools loaded? | As objects with `load_tools_from_file_path`; files starting with `_` are private helpers; duplicate names fail at build. Path strings would mark tools dynamic and let duplicates replace each other silently. |
+| What does the model get besides the pack? | Only `<date>...</date>` from a `ContextInjector`. The harness `environment` plugin (platform, working directory, the process's `AGENTS.md`) is switched off with `builtin_plugins=[]`: input tokens 3594 before, 2608 after on one `gpt-4.1-mini` run. |
+| Is the pack inside the wheel? | No. The wheel has `model_swap/*.py` and `models.json`. Every image or zip copies the pack folder and sets `AGENT_PACK_DIR` (resolved to an absolute path). |
+| Hot reload? | None. A new tool file or skill folder is seen by the next agent build, not by an existing agent. |
+| Fewer tools per request? | Optional hook pattern, not built in, off by default (TOOLS-AND-SKILLS.md section 8b). |
+
 ## 2. The runner and its three adapters
 
 One async generator, `run_turn(session_id, prompt, mode, model_spec)`, yields wire events. Three
@@ -182,11 +209,14 @@ ends with an event).
 | `model_swap/registry.py` | allowlist (`models.json`) and `spec -> Model` builders | the browser must never name an arbitrary model id or endpoint; the SDK has one class per provider but no allowlist |
 | `model_swap/secrets.py` | one place that reads credentials, plus `redact` | credentials come from env, files, Docker secrets or Secrets Manager depending on the target; logs and events must not carry them |
 | `model_swap/state.py` | `SESSION_STORE` / `MEMORY_STORE` env var to an SDK `Storage` | selects among SDK classes (`InMemoryStorage`, `LocalFileStorage`, `S3Storage`, DynamoDB); no storage logic of ours |
-| `model_swap/agent.py` | `build_agent(mode, spec, session_id)`: one `create_harness(...)` call per mode, one `Agent(...)` for SDK mode | three modes are the demo; the pack directory is the only input, so new tools and skills need no code |
+| `model_swap/agent.py` | `build_agent(mode, spec, session_id)`: one `create_harness(...)` call per mode, one `Agent(...)` for SDK mode | three modes are the demo; the pack directory is the only input, so new tools and skills need no code. Inside it: pack tools loaded as objects (private `_*.py` skipped, duplicate names raise), `builtin_plugins=[]` plus a date-only `ContextInjector`, `pack_dir()` resolved to an absolute path |
 | `model_swap/runner.py` | `run_turn`: validate, get agent, switch model, stream, add metrics | the part the SDK does not provide: trust-boundary checks, per-session cache, wire events and the numbers the UI shows |
 | `model_swap/models.json` | the allowlist data | data, not code, so a deployer edits a file instead of Python |
-| `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`) |
-| `tests/` | `FakeModel` tests plus `smoke_openai.py` | the switch and the guards are proven without network; the smoke script proves it against a real provider |
+| `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`). Not in the wheel: deployments copy it |
+| `tests/show_agent.py` | opt-in script (not collected by pytest): prints the tool names, schema keys and system prompt of each mode, offline; live with one prompt it also prints the `<available_skills>` block, tool calls and usage | the documentation claims about what the model is given come from its output; it needs no dependency beyond the package |
+| `pyproject.toml` package data | declares `models.json` for `model_swap` | the wheel lacked it, so a non-editable install failed at the first registry call |
+| `builtin_plugins=[]` and `ContextInjector` (in `agent.py`) | replaces the harness `environment` plugin by the date only | that plugin sent the working directory and `AGENTS.md` of the server process to the model; a travel agent needs only the date ([Context Injector](https://strandsagents.com/docs/user-guide/sdk/plugins/context-injector/index.md)) |
+| `tests/` | `FakeModel` tests, `smoke_openai.py`, `show_agent.py` | the switch and the guards are proven without network; the smoke script proves it against a real provider |
 
 ### Turn flow
 
@@ -229,7 +259,7 @@ Guards in `run_turn`, and the reason for each:
 | Cache emptied between turns (simulated restart) | history rebuilt from the session store; 8 messages, name and city recalled |
 | Tokens and cost | `result.invocation_context.usage_by_model` per model; cost from `GenAIPricesEstimator` (for example $0.0014 for a 3.4k-token `gpt-4.1-mini` turn) |
 | Toolbox, new `tools/visa.py` in a copied pack | tool listed and called; the control run on the original pack answered from memory |
-| Builder, new `skills/packing-list/` in a copied pack | skill listed in the system prompt (unit test); model loaded it in 1/3 runs on `gpt-4.1-mini`, 1/3 on `gpt-4.1`, 3/3 on `gpt-5.1` |
+| Builder, new `skills/packing-list/` in a copied pack | listed in the system prompt after the first invocation (unit test); earlier session, environment plugin on: the model loaded it in 1/3 runs on `gpt-4.1-mini`, 1/3 on `gpt-4.1`, 3/3 on `gpt-5.1`. Re-run with the plugin off, N=3: skill called 3/3 on all three; reference read 2/3, 0/3, 3/3 ([table](./TOOLS-AND-SKILLS.md#8-known-limits)) |
 | Builder, `budget-check` | `programmatic_tool_caller` did the arithmetic; the percentages followed the Mid tier table in 2 of 3 runs, and one run failed to find the reference file because the model dropped the skill folder from the path |
 
 Reading: skills are loaded by the model's judgment (progressive disclosure), so how reliably a
