@@ -140,15 +140,25 @@ def test_pack_without_instructions_says_how_to_point_at_one(fakes, monkeypatch, 
 
 
 def test_models_json_is_declared_as_package_data():
+    # Config guard only: it reads pyproject.toml. It cannot catch a wrong path or a broken wheel.
     pyproject = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert "models.json" in pyproject["tool"]["setuptools"]["package-data"]["model_swap"]
 
 
-async def test_model_sees_the_date_and_not_the_host_agents_md(fakes, monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode", ["toolbox", "builder"])
+async def test_model_sees_the_date_and_not_the_host_agents_md(fakes, monkeypatch, tmp_path, mode):
     marker = "UNIQUE-HOST-AGENTS-MARKER"
     (tmp_path / "AGENTS.md").write_text(f"# AGENTS.md\n{marker}\n")
     monkeypatch.chdir(tmp_path)
-    await collect("e1", "hello", "toolbox", A)
+    await collect("e1", "hello", mode, A)
     sent = str(fakes[A].seen_messages[0])
     assert marker not in sent and str(tmp_path) not in sent
     assert f"<date>{date.today().isoformat()}</date>" in sent
+
+
+@pytest.mark.parametrize("mode", ["toolbox", "sdk"])
+def test_pack_without_a_tools_folder_builds_with_no_pack_tools(fakes, monkeypatch, tmp_path, mode):
+    pack = pack_copy(monkeypatch, tmp_path)
+    shutil.rmtree(pack / "tools")
+    names = tool_names(build_agent(mode, A, "n1"))
+    assert "search_flights" not in names and "get_weather" not in names
