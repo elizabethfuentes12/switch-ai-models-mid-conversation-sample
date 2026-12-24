@@ -7,20 +7,20 @@ before changing scope.
 
 ## Layout
 
-- `docs/ARCHITECTURE.md`: design, diagrams, and the justification of every component.
-- `agent/`: `build.py` builds the three agent modes; `packs/<name>/` holds instructions,
-  `tools/` (Toolbox) and `skills/` (Builder). The default pack is `travel`.
-- `core/`: `registry.py` (allowlisted models, availability booleans), `secrets.py` (the only
-  place credentials are read), `state.py` (session and memory backends from env vars),
-  `runner.py` (`run_turn`, shared by every adapter), `models.json` (allowlist).
-- `open_source/`: FastAPI adapter and the Box, Compose, Kubernetes and OpenTofu recipes.
-- `aws/`: CDK stacks `00-base`, `01-lambda`, `02-agentcore`, optional extras.
-- `web/`: static UI, no build step. `evals/`, `tests/`.
+Numbered folders in reading and deploy order; full tree and the reason for each piece in
+`docs/ARCHITECTURE.md`.
+
+- `01-agent/`: the agent. Python package `model_swap/` (registry, secrets, state, runner, agent
+  builder), `packs/<name>/` (instructions, `tools/`, `skills/`), `tests/`.
+- `02-web/`: static UI, no build step.
+- `03-open-source/`: `01-native-box`, `02-docker-compose`, `03-kubernetes`, `04-opentofu`.
+- `04-aws/`: CDK stacks `01-base`, `02-lambda`, `03-agentcore`, `04-extras`.
+- `05-evals/`: experiments and `METHODOLOGY.md`.
 
 ## Commands
 
 - Setup: `uv venv --python 3.13 .venv && uv pip install -e ".[dev]"` (from the repo root).
-- Tests: `uv run pytest` (no network; uses `FakeModel`).
+- Tests: `pytest` from the repo root (config in `pyproject.toml`; `01-agent/tests`).
 - Secrets scan: `gitleaks detect --source . --redact` (runs in pre-commit too).
 - Per-track run and deploy commands live in each track's README once the track exists.
 

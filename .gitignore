@@ -12,9 +12,9 @@ __pycache__/
 !.env.example
 *.pem
 *.key
-secrets/
-open-source/secrets/*
-!open-source/secrets/.gitkeep
+/secrets/
+03-open-source/02-docker-compose/secrets/*
+!03-open-source/02-docker-compose/secrets/.gitkeep
 
 # Agent runtime state (sessions, memory, Box decision logs)
 .agent/
@@ -34,11 +34,10 @@ cdk.context.json
 
 # Web
 node_modules/
-web/dist/
-web/.env.local
+02-web/dist/
 
 # Evals output
-evals/results/
+05-evals/results/
 *.ipynb_checkpoints
 
 # OS / editors

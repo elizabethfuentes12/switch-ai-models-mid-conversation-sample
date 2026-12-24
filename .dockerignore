@@ -7,8 +7,8 @@ __pycache__
 secrets/
 .agent/
 node_modules
-web/dist
 cdk.out
-aws/
-evals/results
+04-aws/
+05-evals/results
 images/
+docs/

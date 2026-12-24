@@ -8,6 +8,46 @@ deliberately **not** built.
 Sources are linked inline. "Strands docs" is <https://strandsagents.com>, "AgentCore docs" is
 the Amazon Bedrock AgentCore Developer Guide.
 
+## 0. Repository layout
+
+Folders are numbered in build and reading order. A plan is a numbered folder; its versions are
+numbered folders inside it.
+
+```
+change-model-same-context-sample/
+├── README.md              what this is, which plan to pick
+├── PLAN.md                ordered work list with gates
+├── AGENTS.md              guide for coding agents working in this repo
+├── docs/                  ARCHITECTURE.md (this file), methodology, diagrams source
+├── images/                exported diagrams and screenshots used by the READMEs
+│
+├── 01-agent/              PLAN 1: the agent, shared by every other plan
+│   ├── model_swap/        registry, secrets, state, runner, agent builder (Python package)
+│   ├── packs/travel/      instructions.md, tools/ (Toolbox), skills/ (Builder)
+│   └── tests/
+│
+├── 02-web/                PLAN 2: static UI (index.html, app.js, style.css), no build step
+│
+├── 03-open-source/        PLAN 3: open source or free-tier only
+│   ├── 01-native-box/     version 1: no Docker, sandboxed with Strands Box
+│   ├── 02-docker-compose/ version 2
+│   ├── 03-kubernetes/     version 3
+│   └── 04-opentofu/       version 4
+│
+├── 04-aws/                PLAN 4: AWS services with the CDK
+│   ├── 01-base/           S3 + CloudFront (UI), Cognito
+│   ├── 02-lambda/         version A: agent in Lambda
+│   ├── 03-agentcore/      version B: agent in AgentCore Runtime
+│   └── 04-extras/         optional: AgentCore Gateway, self-hosted model on Lambda GPU
+│
+└── 05-evals/              PLAN 5: context-retention and trajectory experiments
+```
+
+Why numbered folders instead of a flat `core/`, `aws/`, `web/`: the order says what to read and
+deploy first, and it matches the convention of the owner's other samples (`01-infra`,
+`02-frontend`). Python cannot import a folder whose name starts with a digit, so the importable
+code is the `model_swap` package inside `01-agent`; `pyproject.toml` points setuptools at it.
+
 ## 1. The agent
 
 ```mermaid
@@ -149,7 +189,7 @@ flowchart LR
     BROWSER[Browser] -. only booleans .- G
 ```
 
-One function reads credentials in a fixed order (`core/secrets.py`). Why each source exists:
+One function reads credentials in a fixed order (`01-agent/model_swap/secrets.py`). Why each source exists:
 
 | Source | Target | Source of the practice |
 |---|---|---|

@@ -10,7 +10,7 @@ paths = [
   "cdk.out/",
   "node_modules/",
   "\\.env\\.example$",
-  "open-source/secrets/\\.gitkeep$",
+  "03-open-source/02-docker-compose/secrets/\\.gitkeep$",
 ]
 regexes = [
   "REPLACE_ME",

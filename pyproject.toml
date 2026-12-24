@@ -21,11 +21,12 @@ aws = ["boto3>=1.35", "strands-dynamodb-storage", "bedrock-agentcore[strands-age
 mem0 = ["mem0-strands"]
 
 [tool.setuptools.packages.find]
-include = ["core*", "agent*", "open_source*"]
+where = ["01-agent"]
+include = ["model_swap*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = ["01-agent/tests"]
 
 [tool.ruff]
 line-length = 110
