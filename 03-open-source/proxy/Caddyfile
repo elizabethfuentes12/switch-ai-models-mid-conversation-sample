@@ -1,0 +1,21 @@
+# Authentication in front of the app, in the same Fargate task. Caddy is Apache-2.0.
+# https://caddyserver.com/docs/caddyfile/directives/basic_auth
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# Liveness for the load balancer only. Everything else needs the password.
+	handle /ping {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		basic_auth bcrypt "model-swap" {
+			{$AUTH_USER} {$AUTH_HASH}
+		}
+		# Caddy flushes text/event-stream responses at once, so SSE is not buffered.
+		reverse_proxy 127.0.0.1:8000
+	}
+}
