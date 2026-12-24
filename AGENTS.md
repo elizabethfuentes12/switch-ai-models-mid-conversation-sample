@@ -125,5 +125,13 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Phases 4 and 5 deployed on 2026-12-24 (stacks `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore`,
   us-east-1): 401 without a token, `live_swap.py --url` green on both, history across cold starts,
   traces with every model, no key in logs. Deployed with the travel pack, before the coding pack.
-- Not verified yet: Strands Box on any target, the open-source deployment (phase 2), the AWS stacks
-  with the coding pack. See `PLAN.md`.
+- Phase 2 deployed on 2026-12-24 (`03-open-source/04-opentofu`, ECS Fargate behind CloudFront and an
+  internal ALB; Caddy basic auth with a generated bcrypt password; Ollama on loopback; Jaeger in the
+  task): 401 without the password, `live_swap.py --url` green in three modes on the first deploy.
+  The OpenTofu state is local and gitignored in `03-open-source/04-opentofu/`: do not delete it.
+  Pending: rebuild the Ollama image (the deployed one predates removing Ollama's identity key from
+  the image) and redeploy with the coding pack and `num_ctx`.
+- All work is on `main`; no worktrees or folders outside the repository. Local tooling (Playwright
+  venv, Jaeger binary, logs, frames) lives in `.scratch/` (gitignored).
+- Not verified yet: Strands Box on any target, the AWS and open-source stacks with the coding pack.
+  See `PLAN.md`.

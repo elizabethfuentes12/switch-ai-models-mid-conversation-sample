@@ -43,7 +43,7 @@ The phases below start after phase 1 and run in parallel where the "needs" line 
 gate is `live_swap.py --url <deployment>` green with the four providers in the three modes, an
 unauthenticated call rejected, and no key in events, logs or traces. Real models only.
 
-### 2. Open-source track (`03-open-source/`), 100% open-source projects
+### 2. Open-source track (`03-open-source/`), 100% open-source projects (deployed 2026-12-24, travel pack; redeploy pending)
 - `server/`: FastAPI adapter over `model_swap.api` (SSE), serves `02-web/`. The only place
   FastAPI is used (`pip install ".[server]"`).
 - Model servers and tools: Ollama for open weights; MCP (AAIF) for tools where a pack tool is
