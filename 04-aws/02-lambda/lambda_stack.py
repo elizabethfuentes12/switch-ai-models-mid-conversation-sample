@@ -89,7 +89,9 @@ class LambdaStack(Stack):
                 "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT": "true",
                 "OTEL_PYTHON_DISTRO": "aws_distro",
                 "OTEL_PYTHON_CONFIGURATOR": "aws_configurator",
-                "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "none",
+                # All agent-framework instrumentations on, except botocore: its AWS SDK spans carry the
+                # role's temporary access key id (`aws.auth.account.access_key`), which must not be in traces.
+                "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "botocore",
                 "OTEL_AWS_APPLICATION_SIGNALS_ENABLED": "false",
                 "OTEL_SERVICE_NAME": "model-swap-lambda",
                 # Nothing upstream samples (API Gateway sends no trace header): record every invocation.
