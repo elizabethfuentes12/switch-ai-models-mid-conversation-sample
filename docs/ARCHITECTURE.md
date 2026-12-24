@@ -1,0 +1,271 @@
+# Architecture and justification
+
+Rule for this repository: every component and every line must earn its place with a reason
+and a documentation source. If Strands or AWS already provides it, we use it and write
+nothing. This file lists what exists, why, where the documentation says so, and what was
+deliberately **not** built.
+
+Sources are linked inline. "Strands docs" is <https://strandsagents.com>, "AgentCore docs" is
+the Amazon Bedrock AgentCore Developer Guide.
+
+## 1. The agent
+
+```mermaid
+flowchart LR
+    U[User turn] --> R[runner.run_turn]
+    R -->|get or build| A
+    subgraph A[One Strands harness agent per session]
+        direction TB
+        M[model<br/>agent.model]
+        L[agent loop]
+        T[tools]
+        S[skills]
+        MEM[memory manager]
+        SES[session manager]
+        M --- L
+        L --- T
+        L --- S
+        L --- MEM
+        L --- SES
+    end
+    A --> E[SSE or JSON events]
+    SES -. messages survive .-> ST[(Storage<br/>memory / file / S3 / DynamoDB / AgentCore)]
+    MEM -. facts survive .-> ST
+```
+
+The agent is `create_harness(...)` from `strands-harness`. It returns a plain `strands.Agent`
+([harness docs](https://strandsagents.com/docs/user-guide/harness/)). We add configuration, not
+behavior.
+
+| What the agent needs | What provides it | Our code |
+|---|---|---|
+| Reason-act loop, reasoning on, tuned system prompt | harness defaults ([overview](https://strandsagents.com/docs/user-guide/harness/)) | none |
+| Domain identity | `instructions=` ([tools and instructions](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | one markdown file per pack |
+| Custom tools (Toolbox) | `@tool` functions passed in `tools=`; SDK also supports `load_tools_from_directory` hot reload | the travel tools themselves, nothing else |
+| Generic tools (calculator, time) | `strands-agents-tools` | none, we import them |
+| Skills (Builder) | `skills=` pointing at a directory of `SKILL.md` folders ([skills](https://strandsagents.com/docs/user-guide/harness/configure/skills/), [agentskills.io](https://agentskills.io)) | the example skills themselves |
+| Built-in file and web tools | `builtin_tools=` list ([tools](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | a list of names |
+| Conversation survives model switch and restarts | `session=` a `SnapshotSessionManager` ([sessions](https://strandsagents.com/docs/user-guide/sdk/agents/session-management/)) | choose the storage backend from an env var |
+| Facts across sessions | `memory={"stores": [...]}` keeps harness policy: inject, `search_memory`, background extraction ([memory](https://strandsagents.com/docs/user-guide/harness/configure/memory/)) | choose the store from an env var |
+| Context fits the window after a switch | `context_manager="auto"` default | none |
+| Tokens per model, cost | `result.invocation_context.usage_by_model`, `GenAIPricesEstimator` plugin | format the numbers |
+| Gate dangerous calls | `interventions=` ([interventions](https://strandsagents.com/docs/user-guide/harness/configure/interventions/)) | none by default: the risky tools are off |
+| Traces | `OTEL_TRACES_EXPORTER` env vars, spans carry `gen_ai.request.model` ([production](https://strandsagents.com/docs/user-guide/harness/production/)) | none |
+| Switch model mid-conversation | `agent.model` is read on every model call; plain assignment | one line |
+
+### Three modes
+
+| Mode | Built with | Why it exists |
+|---|---|---|
+| **Toolbox** | harness + your `@tool` functions, no skills | "I have ready capabilities" |
+| **Builder** | harness + a skills directory, `read` and `calculator` only | "I have domain knowledge to teach"; skills are instructions plus references loaded on demand, so the agent stays small until it needs them |
+| **SDK Agent** | bare `strands.Agent` with the same tools | contrast: the same model and question without the harness shows what the harness adds ([SDK-only skills example](https://strandsagents.com/docs/user-guide/harness/configure/skills/)) |
+
+The names Toolbox and Builder are UI labels for the two extension axes the harness documents
+(`tools=` and `skills=`); they are not harness class names.
+
+### Why Builder has no `shell`
+
+Skills may bundle scripts, and the agent would run them with `shell`. The harness shell runs on
+the host. A public demo would let any user run commands next to the server's credentials. The
+documented mitigations are an approval gate (`interventions="ask"`), a deterministic
+[Cedar](https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/)
+policy (default-deny, fail-closed), or an OS sandbox such as
+[Strands Box](https://strandsagents.com/docs/user-guide/box/how-box-works/). Builder ships with
+none of that surface: skills are instructions, references and templates read with `read`. A user
+who wants script-running skills enables `shell` and picks one of those three controls.
+
+### Model switching
+
+```mermaid
+sequenceDiagram
+    participant UI
+    participant Runner
+    participant Agent as Agent (messages: 4)
+    participant A as Model A
+    participant B as Model B
+    UI->>Runner: turn 1, model A
+    Runner->>Agent: agent(prompt)
+    Agent->>A: messages
+    A-->>Agent: reply, usage_by_model = A
+    UI->>Runner: turn 2, model B
+    Runner->>Agent: agent.model = B (same messages)
+    Runner-->>UI: model_switched, messages_kept = 4
+    Agent->>B: same messages + new prompt
+    B-->>Agent: reply, usage_by_model = B
+```
+
+`agent.model` is a plain attribute and the SDK's own plugins read it dynamically, so no
+re-initialization is needed. History is stored in Strands' provider-neutral message format and
+each provider translates it per request ([model providers](https://strandsagents.com/docs/user-guide/sdk/model-providers/)).
+
+Not built, on purpose: a custom escalation middleware and a router. The SDK ships
+[`ModelRouter`](https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/)
+(failover, classifier) for that need; it is not required to show the switch and adds a second
+concept to explain. The README links to it.
+
+## 2. The runner and its three adapters
+
+One async generator, `run_turn(session_id, prompt, mode, model_spec)`, yields wire events. Three
+thin adapters call it. This is the entire "infrastructure-specific" code.
+
+```mermaid
+flowchart TB
+    subgraph core
+        RT[run_turn]
+    end
+    FA[FastAPI<br/>/invocations SSE, /ping] --> RT
+    LH[Lambda handler<br/>JSON] --> RT
+    AC[AgentCore entrypoint<br/>SSE] --> RT
+    RT --> AG[Strands harness agent]
+```
+
+| Adapter | Used by | Why this shape |
+|---|---|---|
+| FastAPI with `/invocations` and `/ping` | native, Strands Box, Compose, Kubernetes, OpenTofu VM | exactly the shape the Strands deploy guides use ([deploy overview](https://strandsagents.com/docs/user-guide/sdk/deploy/)); `stream_async` to SSE is the documented pattern ([async iterators](https://strandsagents.com/docs/user-guide/sdk/streaming/async-iterators/)) |
+| Lambda handler | AWS version A | the Strands Lambda guide; **that guide states it does not implement streaming** ([Lambda deploy](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/)), so the response is one JSON document with the events collected |
+| `BedrockAgentCoreApp` entrypoint | AWS version B | AgentCore Runtime contract: `/invocations` returns JSON or SSE, `/ping` for health ([HTTP protocol contract](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html)) |
+
+The agent is cached per session inside a process and rebuilt from the session store when the
+process is new (Lambda, a new AgentCore session). Both paths run the same `get_agent` function.
+
+Wire events are the stream events the Strands docs list, filtered as the docs recommend
+([event serialization](https://strandsagents.com/docs/user-guide/sdk/streaming/events/)):
+`text`, `tool_call`, `tool_result`, plus three that this sample adds because the point of the
+sample needs them: `model_switched`, `metrics`, `memory`.
+
+## 3. Credentials
+
+```mermaid
+flowchart LR
+    subgraph process[Server process]
+        G[get_secret]
+    end
+    ENV[environment / .env] --> G
+    FILE[NAME_FILE or /run/secrets/NAME] --> G
+    SM[AWS Secrets Manager] --> G
+    BOX[Strands Box placeholder + egress injection] --> ENV
+    G --> MODEL[model client]
+    BROWSER[Browser] -. only booleans .- G
+```
+
+One function reads credentials in a fixed order (`core/secrets.py`). Why each source exists:
+
+| Source | Target | Source of the practice |
+|---|---|---|
+| `.env` / environment | local development | conventional; `.env` is git-ignored and in `.dockerignore` |
+| `/run/secrets/NAME` and `NAME_FILE` | Docker Compose, Kubernetes | Docker and Kubernetes mount secrets as files, not environment variables, so they do not appear in `docker inspect` |
+| Secrets Manager | Lambda, AgentCore | the AWS answer for secrets; read at init with an IAM policy scoped to one secret ARN; never in function environment variables |
+| Strands Box | no-Docker open-source run | Box keeps the real key outside the process: the agent sees a placeholder and Box injects the key when the request leaves for an allowed host ([credentials](https://strandsagents.com/docs/user-guide/box/how-box-works/)) |
+
+The browser receives only `{provider: available}` booleans. A log filter masks resolved
+credentials and common key shapes because provider SDK exceptions sometimes echo key prefixes.
+
+## 4. Open-source track
+
+```mermaid
+flowchart LR
+    subgraph host[Your machine, no Docker needed]
+        subgraph box[Strands Box: OS sandbox + Dogwood policy]
+            APP[FastAPI + harness agent + web UI]
+        end
+        OLL[Ollama<br/>open-weights model]
+        JAE[Jaeger<br/>optional]
+    end
+    BR[Browser] -->|SSE| APP
+    APP -->|localhost:11434| OLL
+    APP -->|HTTPS, key injected by Box| API[Hosted APIs]
+    APP -. OTLP .-> JAE
+```
+
+| Piece | Why | Source |
+|---|---|---|
+| FastAPI app serving the UI and `/invocations` | one process, the documented Strands deploy shape; serving the static UI from it removes a web server | [deploy overview](https://strandsagents.com/docs/user-guide/sdk/deploy/) |
+| Ollama | runs open-weights models on hardware you control; Strands has a first-class `OllamaModel` | [Ollama provider](https://strandsagents.com/docs/user-guide/sdk/model-providers/) |
+| Strands Box | the no-Docker isolation and credential-broker option | [How Box works](https://strandsagents.com/docs/user-guide/box/how-box-works/) (developer preview) |
+| Docker Compose | the same app and Ollama for people who have Docker | [Docker deploy](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_docker/) |
+| Kubernetes manifests | the deploy guide exists upstream | [Kubernetes deploy](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_kubernetes/) |
+| OpenTofu | Terraform is BUSL-licensed, not open source; OpenTofu is the Linux Foundation fork | [Terraform deploy guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_terraform/) applies unchanged |
+| Jaeger | an OpenTelemetry backend you can run locally | [observability](https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/observability/) |
+
+Optional extras, built last and only if time remains: agentgateway as an open-source MCP tool
+pool (Agentic AI Foundation project), mem0 as a memory store (`mem0-strands`). Each is behind an
+environment variable and off by default.
+
+## 5. AWS track
+
+Shared base stack: S3 + CloudFront for the static UI, Cognito for sign-in.
+
+### Version A: agent in Lambda
+
+```mermaid
+flowchart LR
+    BR[Browser] -->|static UI| CF[CloudFront] --> S3[(S3<br/>private, OAC)]
+    BR -->|POST + JWT| APIGW[API Gateway HTTP API<br/>JWT authorizer, CORS]
+    COG[Cognito user pool] -. issues JWT, authorizer validates .-> APIGW
+    APIGW --> LAM[Lambda<br/>Python 3.13, harness agent]
+    LAM --> DDB[(DynamoDB<br/>sessions + memory)]
+    LAM --> SEC[Secrets Manager<br/>provider keys]
+    LAM --> MOD[Bedrock or provider APIs]
+```
+
+| Service | Why it is here and nothing smaller works | Source |
+|---|---|---|
+| S3 + CloudFront | host a static UI privately with HTTPS | standard OAC pattern |
+| Cognito | issues the JWT the API authorizer checks; hosted UI means no auth code | [JWT authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html) |
+| API Gateway HTTP API | validates the JWT with zero code and configures CORS declaratively; limit: 30-second integration timeout, which is why version B exists | same |
+| Lambda | runs the agent per request; no idle cost | [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/) |
+| DynamoDB | Lambda keeps no state between invocations, so the session and memory storage must be external; `strands-dynamodb-storage` is AWS-maintained and covers sessions, memory and vector search in one table | Strands integrations catalog |
+| Secrets Manager | provider API keys | section 3 |
+
+Not used: AppSync, a dispatcher Lambda, WAF. Cognito already gates every call; HTTP API
+throttling and Lambda reserved concurrency bound spend.
+
+### Version B: agent in AgentCore Runtime
+
+```mermaid
+flowchart LR
+    BR[Browser] -->|static UI| CF[CloudFront] --> S3[(S3)]
+    BR -->|POST /invocations + JWT| CF
+    CF -->|origin: AgentCore Runtime endpoint| RT[AgentCore Runtime<br/>customJwtAuthorizer = Cognito]
+    COG[Cognito] -. discoveryUrl .-> RT
+    RT --> MEM[(AgentCore Memory<br/>short and long term)]
+    RT --> SEC[Secrets Manager]
+    RT --> MOD[Bedrock or provider APIs]
+```
+
+| Service | Why | Source |
+|---|---|---|
+| AgentCore Runtime | per-session isolated microVM, SSE streaming, long runs, JWT inbound auth with no auth code | [runtime auth](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html), [HTTP contract](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html) |
+| AgentCore Memory | the managed session and long-term store for runtime sessions; Strands has both a session manager and a `MemoryStore` for it | [session manager](https://strandsagents.com/docs/integrations/session-managers/agentcore-memory/), [memory store](https://strandsagents.com/docs/integrations/memory-stores/agentcore-memory-store/) |
+| CloudFront as the runtime's front door | same origin as the UI, so no CORS; forwards `Authorization` | hypothesis, see below |
+| Cognito | the `customJwtAuthorizer` discovery URL and allowed client | runtime auth doc |
+
+**Hypothesis H1 (verify at first deploy):** CloudFront can front the AgentCore Runtime endpoint
+(origin path `/runtimes/<escaped-arn>`, behavior `/invocations*`, `Authorization` and the
+session-id header forwarded, caching disabled) and pass SSE through. The documentation shows the
+invoke URL and bearer-token call but says nothing about CORS or CloudFront, so this is not
+documented behavior. Test: `curl -N` with a Cognito token through the distribution. Fallbacks, in
+order: call the runtime endpoint directly from the browser if it answers CORS preflight; a
+Lambda proxy calling `InvokeAgentRuntime`.
+
+### Optional AWS stacks
+
+| Stack | Why it exists | Default |
+|---|---|---|
+| AgentCore Gateway | a managed MCP tool pool with semantic tool search for large tool sets ([Tool Search plugin](https://strandsagents.com/docs/integrations/plugins/agentcore-tool-search/)); requested as an option | off |
+| Self-hosted model | Lambda Managed Instances with a GPU and the official vLLM image serve an open-weights model you host ([GPU inference](https://docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-gpu-inference.html)); billed by the hour while it exists | off |
+
+## 6. What was removed from the earlier plan, and why
+
+| Removed | Reason |
+|---|---|
+| `agent.json` portable definition and its loader | A direct `create_harness(...)` call is documented, shorter and has no extra layer |
+| Escalation middleware and `ModelRouter` wiring | Not needed to demonstrate the switch; SDK feature, linked instead |
+| Custom rate limiter and input guard module | Cognito gates access; API throttling and reserved concurrency bound spend. One length cap stays |
+| AppSync Events and a dispatcher Lambda | Not needed: API Gateway JWT authorizer (A) and Runtime JWT auth (B) cover auth and routing |
+| WebSocket transport | The UI only receives a stream; SSE is simpler, one-directional, and what both documented contracts use |
+| React and Vite build | A single static `index.html`, `app.js` and `style.css` need no build step and deploy to S3 as is |
+| Hand-written calculator, clock | `strands-agents-tools` provides them |
+| Custom `shell` in a public demo | Replaced by skills without `shell`, section 1 |
+| Lambda Web Functions | Python runtime is in preview and AgentCore already covers streaming |

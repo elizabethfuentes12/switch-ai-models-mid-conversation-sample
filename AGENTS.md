@@ -7,16 +7,15 @@ before changing scope.
 
 ## Layout
 
-- `agent/`: the agent itself. `agent.json` is the Strands harness portable definition;
-  `build_agent.py` turns it into a `strands.Agent` plus per-target storage overrides;
-  `tools/` (Toolbox mode), `skills/` (Builder mode), `packs/travel/` (default domain pack).
-- `core/`: `registry.py` (models as `provider/name`, availability booleans only),
-  `swap.py` (three model-switch mechanisms), `state.py` (session and memory backends from
-  environment variables), `metrics.py` (tokens, latency, estimated cost), `security.py`
-  (allowlist, caps, Cedar policy).
-- `open-source/`: level 0 native + Strands Box, level 1 Docker Compose, level 2 Kubernetes,
-  level 3 OpenTofu. `web/`: React + Vite UI. `aws/`: CDK stacks `00-base`, `01-lambda`,
-  `02-agentcore`, `03-self-hosted-model`. `evals/`: strands-evals experiments. `tests/`.
+- `docs/ARCHITECTURE.md`: design, diagrams, and the justification of every component.
+- `agent/`: `build.py` builds the three agent modes; `packs/<name>/` holds instructions,
+  `tools/` (Toolbox) and `skills/` (Builder). The default pack is `travel`.
+- `core/`: `registry.py` (allowlisted models, availability booleans), `secrets.py` (the only
+  place credentials are read), `state.py` (session and memory backends from env vars),
+  `runner.py` (`run_turn`, shared by every adapter), `models.json` (allowlist).
+- `open_source/`: FastAPI adapter and the Box, Compose, Kubernetes and OpenTofu recipes.
+- `aws/`: CDK stacks `00-base`, `01-lambda`, `02-agentcore`, optional extras.
+- `web/`: static UI, no build step. `evals/`, `tests/`.
 
 ## Commands
 
