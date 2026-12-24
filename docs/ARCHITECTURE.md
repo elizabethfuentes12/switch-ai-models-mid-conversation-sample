@@ -82,7 +82,7 @@ behavior.
 | Reason-act loop, reasoning on, tuned system prompt | harness defaults ([overview](https://strandsagents.com/docs/user-guide/harness/)) | none |
 | Domain identity | `instructions=` ([tools and instructions](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | one markdown file per pack |
 | Custom tools (Toolbox) | `@tool` functions passed in `tools=`; SDK also supports `load_tools_from_directory` hot reload | the travel tools themselves, nothing else |
-| Generic tools (calculator, time) | `strands-agents-tools` | none, we import them |
+| Arithmetic | harness built-in `programmatic_tool_caller` (runs Python in a sandbox); `calculator` and `current_time` no longer exist in `strands-agents-tools` 0.9.0 | none: name in `builtin_tools=` |
 | Skills (Builder) | `skills=` pointing at a directory of `SKILL.md` folders ([skills](https://strandsagents.com/docs/user-guide/harness/configure/skills/), [agentskills.io](https://agentskills.io)) | the example skills themselves |
 | Built-in file and web tools | `builtin_tools=` list ([tools](https://strandsagents.com/docs/user-guide/harness/configure/tools-and-instructions/)) | a list of names |
 | Conversation survives model switch and restarts | `session=` a `SnapshotSessionManager` ([sessions](https://strandsagents.com/docs/user-guide/sdk/agents/session-management/)) | choose the storage backend from an env var |
@@ -98,7 +98,7 @@ behavior.
 | Mode | Built with | Why it exists |
 |---|---|---|
 | **Toolbox** | harness + your `@tool` functions, no skills | "I have ready capabilities" |
-| **Builder** | harness + a skills directory, `read` and `calculator` only | "I have domain knowledge to teach"; skills are instructions plus references loaded on demand, so the agent stays small until it needs them |
+| **Builder** | harness + a skills directory; built-ins `read` and `programmatic_tool_caller` only | "I have domain knowledge to teach"; skills are instructions plus references loaded on demand, so the agent stays small until it needs them |
 | **SDK Agent** | bare `strands.Agent` with the same tools | contrast: the same model and question without the harness shows what the harness adds ([SDK-only skills example](https://strandsagents.com/docs/user-guide/harness/configure/skills/)) |
 
 The names Toolbox and Builder are UI labels for the two extension axes the harness documents
@@ -171,8 +171,72 @@ process is new (Lambda, a new AgentCore session). Both paths run the same `get_a
 
 Wire events are the stream events the Strands docs list, filtered as the docs recommend
 ([event serialization](https://strandsagents.com/docs/user-guide/sdk/streaming/events/)):
-`text`, `tool_call`, `tool_result`, plus three that this sample adds because the point of the
-sample needs them: `model_switched`, `metrics`, `memory`.
+`text`, `tool_use`, `tool_result`, `result`, plus three that this sample adds because the point
+of the sample needs them: `model_switched`, `metrics`, `memory` (and `error`, so a stream always
+ends with an event).
+
+### Files of the agent package, and why each exists
+
+| File | What it does | Why it earns its place |
+|---|---|---|
+| `model_swap/registry.py` | allowlist (`models.json`) and `spec -> Model` builders | the browser must never name an arbitrary model id or endpoint; the SDK has one class per provider but no allowlist |
+| `model_swap/secrets.py` | one place that reads credentials, plus `redact` | credentials come from env, files, Docker secrets or Secrets Manager depending on the target; logs and events must not carry them |
+| `model_swap/state.py` | `SESSION_STORE` / `MEMORY_STORE` env var to an SDK `Storage` | selects among SDK classes (`InMemoryStorage`, `LocalFileStorage`, `S3Storage`, DynamoDB); no storage logic of ours |
+| `model_swap/agent.py` | `build_agent(mode, spec, session_id)`: one `create_harness(...)` call per mode, one `Agent(...)` for SDK mode | three modes are the demo; the pack directory is the only input, so new tools and skills need no code |
+| `model_swap/runner.py` | `run_turn`: validate, get agent, switch model, stream, add metrics | the part the SDK does not provide: trust-boundary checks, per-session cache, wire events and the numbers the UI shows |
+| `model_swap/models.json` | the allowlist data | data, not code, so a deployer edits a file instead of Python |
+| `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`) |
+| `tests/` | `FakeModel` tests plus `smoke_openai.py` | the switch and the guards are proven without network; the smoke script proves it against a real provider |
+
+### Turn flow
+
+```mermaid
+flowchart TD
+    IN[run_turn: session_id, prompt, mode, model_spec] --> V{valid?<br/>session id pattern, prompt length,<br/>mode, model in allowlist}
+    V -- no --> ERR[error event, nothing built]
+    V -- yes --> C{agent cached<br/>for session?}
+    C -- no --> B[build_agent: harness + pack<br/>history restored from the session store]
+    C -- yes, other mode --> ERR2[error: mode change needs a new session id]
+    C -- yes --> S{same model?}
+    S -- no --> SW[agent.model = build_model spec<br/>emit model_switched with messages_kept]
+    S -- yes --> RUN
+    B --> RUN[agent.stream_async prompt]
+    SW --> RUN
+    RUN --> EV[data to text<br/>message toolUse / toolResult to tool_use / tool_result]
+    RUN --> RES[result to stop_reason]
+    RES --> M[metrics: latency, messages, context_size,<br/>usage_by_model and cost_usd unless kind is local]
+    M --> MEM[memory: backends and ephemeral flags]
+```
+
+Guards in `run_turn`, and the reason for each:
+
+- `session_id` must match `[A-Za-z0-9_-]{1,64}`: the id becomes a storage key (a file path on
+  the `file` backend).
+- `MAX_PROMPT_CHARS` (default 4000): a public endpoint must bound what it forwards to a paid model.
+- `MAX_CACHED_SESSIONS` (default 32, least recently used evicted): the cache is an optimization,
+  not state, so bounding it is free and keeps a public process from growing without limit.
+- A cached session in another mode is an error: a toolbox agent and an SDK agent hold different
+  tools, so one id cannot mean both.
+- `build_model` runs before `agent.model` is assigned: a missing credential leaves the old model.
+- Tool results sent to the browser are cut at 2000 characters and pass through `redact`.
+- Every exception becomes one `error` event with the message redacted.
+
+### Measured behavior (OpenAI, this repository's own runs)
+
+| Check | Result |
+|---|---|
+| `gpt-4.1-mini` to `gpt-5.1` mid-conversation | `messages_kept: 4`, the second model answered with the name and city given to the first |
+| Cache emptied between turns (simulated restart) | history rebuilt from the session store; 8 messages, name and city recalled |
+| Tokens and cost | `result.invocation_context.usage_by_model` per model; cost from `GenAIPricesEstimator` (for example $0.0014 for a 3.4k-token `gpt-4.1-mini` turn) |
+| Toolbox, new `tools/visa.py` in a copied pack | tool listed and called; the control run on the original pack answered from memory |
+| Builder, new `skills/packing-list/` in a copied pack | skill listed in the system prompt (unit test); model loaded it in 1/3 runs on `gpt-4.1-mini`, 1/3 on `gpt-4.1`, 3/3 on `gpt-5.1` |
+| Builder, `budget-check` | `programmatic_tool_caller` did the arithmetic; the percentages followed the Mid tier table in 2 of 3 runs, and one run failed to find the reference file because the model dropped the skill folder from the path |
+
+Reading: skills are loaded by the model's judgment (progressive disclosure), so how reliably a
+skill triggers depends on the model. That is a property of skills, not a bug in the sample, and
+it is worth showing when switching models. The Anthropic provider is written and covered by
+tests with a fake, but was not run against the real API: no `ANTHROPIC_API_KEY` in the build
+session.
 
 ## 3. Credentials
 

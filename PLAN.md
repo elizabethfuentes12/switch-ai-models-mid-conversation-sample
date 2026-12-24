@@ -15,7 +15,7 @@ stack, in AWS Lambda and in Amazon Bedrock AgentCore; only a thin adapter change
 
 - Strands or AWS already provides it: use it, write nothing. Each file added must appear in the
   justification table of `docs/ARCHITECTURE.md`.
-- Credentials only through `core/secrets.py`; never in code, logs, traces or the browser.
+- Credentials only through `model_swap/secrets.py`; never in code, logs, traces or the browser.
 - "Open source model" means open weights on infrastructure you control. Bedrock is "managed".
 - Only claim what was run. Unverified items are marked as such in the docs.
 
@@ -28,7 +28,7 @@ Phase numbers follow the work order; folder numbers follow the reading and deplo
 Governance files, `.gitignore`, `.gitleaks.toml`, pre-commit, `AGENTS.md`.
 Gate: gitleaks clean.
 
-### 1. The agent and its core (`01-agent/`)
+### 1. The agent and its core (`01-agent/`) (done)
 - `packs/travel/`: `instructions.md`, `tools/travel.py` (flight search, weather, currency,
   hotels; deterministic stand-ins for real APIs), `skills/trip-itinerary/`, `skills/budget-check/`.
 - `model_swap/agent.py`: the three modes (Toolbox, Builder, SDK Agent) as `create_harness(...)` and
@@ -53,7 +53,9 @@ Gate: gitleaks clean.
   listed from the live agent; no key visible to the browser or in the process listing.
 
 ### 3. Web UI (`02-web/`)
-- `index.html`, `app.js`, `style.css`: no build step. Strands palette and frog mascot.
+- `index.html`, `app.js`, `style.css`: no build step. Strands palette and frog mascot. Owner
+  request: the frog jumps somewhere visible, on session start and when the model or mode is
+  switched (CSS animation only, no library).
   Chat, model selector from the allowlist, switch divider with kept-message count, per-message
   tokens/latency/cost (hidden for `local` models), per-model totals, context tile, memory
   panel, tools and skills panel, mode selector.
