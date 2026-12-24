@@ -54,7 +54,7 @@ unauthenticated call rejected, and no key in events, logs or traces. Real models
   pushed to Amazon ECR. Not AgentCore: AgentCore Runtime is not a general container service.
 - Needs: phase 1.
 
-### 3. Web UI (`02-web/`)
+### 3. Web UI (`02-web/`) (done locally; frog and palette from strandsagents.com)
 - `index.html`, `app.js`, `style.css`: no build step, talks only the [API contract](docs/API.md)
   (SSE or JSON). Strands palette and frog mascot (CSS animation on session start and on a model
   or mode switch). Chat, model selector, switch divider with kept-message count, per-message
