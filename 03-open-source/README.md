@@ -114,7 +114,7 @@ Both scale with the vCPU count. A turn with a 2,000-token prompt takes about 1 m
 a first turn with 6,000 tokens of tool schemas about 3 minutes. Ollama reuses the cached prefix on later
 turns. Change the size with `TF_VAR_task_cpu` and `TF_VAR_task_memory` (Fargate allows 16 vCPU with 32 GB).
 Memory: about 2.5 GB of weights plus about 2.4 GB of KV cache at a 16,384-token context, plus the app.
-A smaller model was not chosen: `lfm3:1.7b` is in the allowlist and can be baked with `--build-arg MODEL=`.
+A smaller model was not chosen: the model is a build argument (`--build-arg MODEL=`, one of the Ollama entries of `models.json`).
 CloudFront waits 60 seconds for data from the origin; FastAPI's SSE keep-alive comment every 15 seconds keeps
 a slow Ollama turn open (verified: turns of 158 to 313 seconds completed).
 
