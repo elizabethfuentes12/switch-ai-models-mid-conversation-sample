@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and local config: never committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+open-source/secrets/*
+!open-source/secrets/.gitkeep
+
+# Agent runtime state (sessions, memory, Box decision logs)
+.agent/
+**/state/
+**/.strands/
+
+# CDK and OpenTofu
+cdk.out/
+cdk.context.json
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars
+**/deployment_package/
+**/deployment_package.zip
+
+# Web
+node_modules/
+web/dist/
+web/.env.local
+
+# Evals output
+evals/results/
+*.ipynb_checkpoints
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
