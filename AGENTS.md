@@ -22,6 +22,8 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 ## Commands
 
 - Setup: `uv venv --python 3.13 .venv && uv pip install -e ".[dev]"` (from the repo root).
+  The `aws` extra (`strands-dynamodb-storage`, `boto3`, `bedrock-agentcore`) is not in `dev`; the
+  dynamodb case of `test_aws_backend_without_settings_names_the_missing_variable` needs it.
 - Tests: `pytest` from the repo root (config in `pyproject.toml`; `01-agent/tests`). They use a
   `FakeModel` and open no network connection.
 - Real-provider smoke (opt-in, costs cents): `python 01-agent/tests/smoke_openai.py [anthropic]`
@@ -66,7 +68,7 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 ## State
 
 - Phase 0 (skeleton, governance, gitleaks, pre-commit) done.
-- Phase 1 (agent, runner, tests) done: `pytest` 40 passed; real OpenAI runs verified the model
+- Phase 1 (agent, runner, tests) done: `pytest` 43 passed in an environment with `strands-dynamodb-storage` installed (without it the dynamodb case fails with `ModuleNotFoundError`); real OpenAI runs verified the model
   switch, per-model tokens and cost, builder and sdk modes, and a new tool and skill picked up
   from a copied pack. Not verified: Anthropic (no key in the build session), Docker, AWS.
 - Skill loading is model-dependent: with the environment plugin off, `packing-list` was called 3/3
