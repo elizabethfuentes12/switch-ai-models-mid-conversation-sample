@@ -17,7 +17,7 @@ os.environ.setdefault("MEMORY_STORE", "none")
 LIVE = "live" in sys.argv[1:]
 if not LIVE:  # building a model needs a credential to exist; offline it is never used
     os.environ.setdefault("OPENAI_API_KEY", "offline-placeholder")
-SPEC = "openai/gpt-4.1-mini"
+SPEC = "openai/gpt-6-luna"
 PROMPT = "Plan a day-by-day itinerary for 2 days in Lisbon."
 
 for mode in MODES:

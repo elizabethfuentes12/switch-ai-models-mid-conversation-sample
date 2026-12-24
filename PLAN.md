@@ -29,89 +29,79 @@ Phase numbers follow the work order; folder numbers follow the reading and deplo
 Governance files, `.gitignore`, `.gitleaks.toml`, pre-commit, `AGENTS.md`.
 Gate: gitleaks clean.
 
-### 1. The agent and its core (`01-agent/`) (done)
-- `packs/travel/`: `instructions.md`, `tools/travel.py` (flight search, weather, currency,
-  hotels; deterministic stand-ins for real APIs), `skills/trip-itinerary/`, `skills/budget-check/`.
-- `model_swap/agent.py`: the three modes (Toolbox, Builder, SDK Agent) as `create_harness(...)` and
-  `Agent(...)` calls.
-- `model_swap/registry.py` (done), `secrets.py` (done), `state.py` (session and memory backends
-  from environment variables, in-process default), `runner.py` (`run_turn`,
-  `get_agent`, wire events, metrics).
-- Tests without network (`FakeModel`) and real runs against OpenAI (and Anthropic when its key
-  is present in the session).
-- Gate: `pytest` green; real run shows a switch between two models with the same
-  `agent.messages`, per-model tokens and cost, tools called in Toolbox mode, a skill loaded in
-  Builder mode; adding a new tool file and a new skill folder changes behavior without code
-  changes. This gate is backed by [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md) section 6 (worked
-  examples with real output).
+### 1. The agent and its core (`01-agent/`) (done, re-verified 2026-12-24)
+- `packs/travel/`: `instructions.md`, `tools/travel.py`, `skills/trip-itinerary/`, `skills/budget-check/`.
+- `model_swap/`: `agent.py` (three modes), `registry.py` (four providers: OpenAI, Anthropic,
+  Bedrock, Ollama), `secrets.py`, `state.py`, `runner.py` (`run_turn`, `describe_agent`),
+  `api.py` (the contract in [docs/API.md](docs/API.md)), `telemetry.py` (OTLP export).
+- Gate (passed): `pytest` green offline; `01-agent/tests/live_swap.py` green against real
+  OpenAI, Anthropic, Bedrock and Ollama in toolbox, builder and sdk; traces in Jaeger show
+  `gen_ai.request.model` per model call and no key. Evidence:
+  [05-evals/runs/2026-12-24-local.md](05-evals/runs/2026-12-24-local.md).
 
-### 2. Open-source plan and its server (`03-open-source/`)
-- `server/`: FastAPI adapter (`/invocations` SSE, `/ping`, model and agent
-  listings, static UI).
-- `01-native-box/`: native run with Strands Box (`box.toml`, `policy.dw`), Ollama for the
-  open-weights model.
-- `02-docker-compose/`: app + Ollama, Docker secrets.
-- Packaging the pack: it is not inside the wheel, so each image copies the pack folder and sets
-  `AGENT_PACK_DIR` ([design](docs/TOOLS-AND-SKILLS.md#5-the-pack-per-architecture)).
-- Gate: server runs; switch between an OpenAI model and a local Ollama model; tools and skills
-  listed from the live agent; no key visible to the browser or in the process listing.
+The phases below start after phase 1 and run in parallel where the "needs" line allows. Every
+gate is `live_swap.py --url <deployment>` green with the four providers in the three modes, an
+unauthenticated call rejected, and no key in events, logs or traces. Real models only.
+
+### 2. Open-source track (`03-open-source/`), 100% open-source projects
+- `server/`: FastAPI adapter over `model_swap.api` (SSE), serves `02-web/`. The only place
+  FastAPI is used (`pip install ".[server]"`).
+- Model servers and tools: Ollama for open weights; MCP (AAIF) for tools where a pack tool is
+  served over MCP; AGENTS.md (AAIF) for repo guidance. OpenTelemetry to Jaeger.
+- `04-opentofu/`: infrastructure as OpenTofu only. Test target: Amazon ECS on AWS Fargate, the
+  container service Strands documents ([Fargate guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_fargate/)),
+  with Ollama as a sidecar in the same task. Image built with Podman (CodeBuild if Podman fails),
+  pushed to Amazon ECR. Not AgentCore: AgentCore Runtime is not a general container service.
+- Needs: phase 1.
 
 ### 3. Web UI (`02-web/`)
-- `index.html`, `app.js`, `style.css`: no build step. Strands palette and frog mascot. Owner
-  request: the frog jumps somewhere visible, on session start and when the model or mode is
-  switched (CSS animation only, no library).
-  Chat, model selector from the allowlist, switch divider with kept-message count, per-message
-  tokens/latency/cost (hidden for `local` models), per-model totals, context tile, memory
-  panel, tools and skills panel, mode selector.
-- Gate: UI against the Phase 2 server; screenshots captured and inspected.
+- `index.html`, `app.js`, `style.css`: no build step, talks only the [API contract](docs/API.md)
+  (SSE or JSON). Strands palette and frog mascot (CSS animation on session start and on a model
+  or mode switch). Chat, model selector, switch divider with kept-message count, per-message
+  tokens/latency/cost (hidden for `local`), per-model totals, tools and skills panel, mode selector.
+- Gate: tested in a real browser against every deployment; screenshots inspected.
+- Needs: the contract (phase 1).
 
-### 4. AWS plan (`04-aws/`): base and version A (Lambda)
-- `01-base`: S3 + CloudFront (UI), Cognito.
-- `02-lambda`: HTTP API with JWT authorizer, Lambda (zip built with `uv`), DynamoDB,
-  Secrets Manager.
-- Packaging the pack: the pack folder goes inside the Lambda zip with `AGENT_PACK_DIR` set; size
-  limits to check at build are in [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md#5-the-pack-per-architecture).
-- Gate: `cdk synth` and `cdk-nag` clean; stack unit tests; smoke test script.
+### 4. AWS track, base and version A (`04-aws/01-base`, `02-lambda`), AWS CDK only
+- `01-base`: Amazon Cognito, Amazon S3 + Amazon CloudFront for the UI.
+- `02-lambda`: Amazon API Gateway (Cognito authorizer) to an AWS Lambda handler (zip, no Docker,
+  no FastAPI), Amazon DynamoDB session store, AWS Secrets Manager for the provider keys, traces
+  to CloudWatch.
+- Gate: `cdk synth` and `cdk-nag` clean, then the common gate.
+- Needs: phase 1.
 
-### 5. AWS version B (AgentCore)
-- `03-agentcore`: Runtime (code deploy) with `customJwtAuthorizer`, AgentCore Memory,
-  CloudFront origin for the runtime (hypothesis H1 in the architecture doc).
-- Packaging the pack: inside the code zip or image; a pack change is a new runtime version.
-- Gate: as phase 4. H1 verified or its fallback applied at first deploy.
+### 5. AWS version B (`04-aws/03-agentcore`), AWS CDK only
+- Amazon Bedrock AgentCore Runtime (code deploy, JWT authorizer from the phase 4 Cognito),
+  traces through the runtime's OpenTelemetry integration.
+- Needs: phase 4 `01-base`.
 
-### 6. Evals and observability (`05-evals/`)
--  context-retention experiment (scripted conversation, switch at turn N, deterministic
-  `Contains` check plus an LLM judge, N ≥ 4 runs per model pair) and a trajectory check.
-- OpenTelemetry through `OTEL_TRACES_EXPORTER`; Jaeger locally, CloudWatch on AWS.
-- `METHODOLOGY.md` with the real numbers.
-- Gate: numbers in the file match the report output.
+### 6. Evals (`05-evals/`)
+Reviewed with the owner after phases 2 to 5.
 
-### 7. Optional pieces, each behind an environment variable and off by default
-- `03-open-source/03-kubernetes`, `04-opentofu`.
-- agentgateway tool pool (per-invocation tool selection: pattern and evidence in
-  [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md#8b-tool-pool-showing-the-model-fewer-tools)); mem0 store; `04-aws/04-extras`: AgentCore Gateway and the
-  self-hosted open-weights model on Lambda GPU + vLLM.
+### 7. Later, out of this delivery
+- AgentCore Gateway (AWS) and agentgateway (open source) for tools added by users.
 
 ### 8. Documentation
-Root `README.md` in the style of the owner's reference repos, diagrams exported to `images/`,
-costs and cleanup, FAQ.
-Gate: links resolve; gitleaks clean; PR ready.
+Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleaks clean.
 
 ## Decisions taken
 
 - The agent is a Strands harness. Three modes: Toolbox (tools), Builder (skills, no shell),
   SDK Agent (contrast). Travel assistant is the default pack.
 - Memory and session backends are environment variables; the default is in-process.
-- Two clean tracks: open source (or free-tier APIs) and AWS. No FastAPI or Docker in the AWS
-  track. AWS has Lambda and AgentCore versions.
+- Two clean tracks. AWS: AWS CDK only, API Gateway + Lambda and AgentCore Runtime, no FastAPI,
+  no Docker. Open source: open-source projects only (Strands, FastAPI, Ollama, MCP, OpenTelemetry,
+  Jaeger), infrastructure in OpenTofu, tested on ECS Fargate.
 - Streaming is SSE where the target supports it (FastAPI, AgentCore); the Lambda version
   returns one JSON document, as the Strands Lambda guide documents.
+- One contract for every target ([docs/API.md](docs/API.md)): `POST /invocations` with an
+  `action`, `GET /ping`, because AgentCore Runtime has only those two routes.
+- Providers tested for real: OpenAI, Anthropic, Amazon Bedrock, Ollama. Others were removed
+  from the registry rather than kept untested.
+- Semantic tool selection is out of scope.
 - Repository text in English; conversation with the owner in Spanish.
 
 ## Open points
 
 - H1: CloudFront in front of the AgentCore Runtime endpoint is not documented; verify at first
   deploy.
-- Anthropic models: key not present in the build session yet; provider written, untested.
-- Not verifiable in the build sandbox: Docker, Ollama beyond CPU-size models, AWS deploys
-  until `MODEL_SWAP_AWS_*` credentials exist, GPU inference.

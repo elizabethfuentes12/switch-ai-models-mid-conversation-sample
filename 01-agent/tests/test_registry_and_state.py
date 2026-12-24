@@ -22,16 +22,16 @@ def test_allowlist_file_replaces_the_default(monkeypatch, tmp_path):
     monkeypatch.setenv("MODEL_ALLOWLIST_FILE", str(custom))
     assert registry.get_info("openai/only-this").spec == "openai/only-this"
     with pytest.raises(registry.ModelNotAllowed):
-        registry.get_info("openai/gpt-4.1-mini")
+        registry.get_info("openai/gpt-6-luna")
 
 
 def test_missing_credential_is_unavailable_not_a_crash():
-    info = registry.get_info("openai/gpt-4.1-mini")
+    info = registry.get_info("openai/gpt-6-luna")
     assert registry.is_available(info) is False
     with pytest.raises(registry.ModelUnavailable, match="OPENAI_API_KEY"):
-        registry.build_model("openai/gpt-4.1-mini")
+        registry.build_model("openai/gpt-6-luna")
     with pytest.raises(registry.ModelUnavailable, match="ANTHROPIC_API_KEY"):
-        registry.build_model("anthropic/claude-haiku-4-5-20251001")
+        registry.build_model("anthropic/claude-haiku-5-5")
 
 
 def test_placeholder_key_counts_as_unset(monkeypatch):
@@ -43,7 +43,7 @@ def test_public_listing_never_contains_a_key(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
     listing = registry.public_listing()
     assert SECRET not in json.dumps(listing)
-    openai = next(m for m in listing if m["spec"] == "openai/gpt-4.1-mini")
+    openai = next(m for m in listing if m["spec"] == "openai/gpt-6-luna")
     assert openai["available"] is True  # a boolean, not the value
     assert set(openai) == {"spec", "label", "provider", "kind", "available", "show_tokens"}
 
@@ -51,8 +51,8 @@ def test_public_listing_never_contains_a_key(monkeypatch):
 def test_local_models_hide_tokens():
     by_spec = {m["spec"]: m for m in registry.public_listing()}
     assert by_spec["ollama/qwen3:4b"]["show_tokens"] is False
-    assert by_spec["openai/gpt-4.1-mini"]["show_tokens"] is True
-    assert by_spec["bedrock/us.amazon.nova-pro-v1:0"]["kind"] == "managed"
+    assert by_spec["openai/gpt-6-luna"]["show_tokens"] is True
+    assert by_spec["bedrock/us.amazon.nova-2-lite-v1:0"]["kind"] == "managed"
 
 
 def test_redact_masks_resolved_keys_and_key_shapes(monkeypatch):

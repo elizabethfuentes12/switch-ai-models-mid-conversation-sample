@@ -73,8 +73,8 @@ def _today() -> ContextInjector:
     return ContextInjector(lambda context: f"<date>{date.today().isoformat()}</date>", name="today")
 
 
-def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
-    """Return a ready agent. Raises ``ValueError`` for an unknown mode."""
+def build_agent(mode: str, model_spec: str, session_id: str | None) -> Agent:
+    """Return a ready agent. ``session_id=None`` builds one with no session. Raises ``ValueError`` for an unknown mode."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     pack = pack_dir()
@@ -85,8 +85,13 @@ def build_agent(mode: str, model_spec: str, session_id: str) -> Agent:
             "(instructions.md, tools/, skills/)"
         )
     instructions = (pack / "instructions.md").read_text()
-    common = {"model": model, "session": session_manager(session_id), "callback_handler": None}
-    harness = {"builtin_plugins": [], "plugins": [_today()]}
+    common = {
+        "model": model,
+        "session": session_manager(session_id) if session_id else None,
+        "callback_handler": None,
+    }
+    # caching=None: the registry configures caching on each model instance, where the harness wants it.
+    harness = {"builtin_plugins": [], "plugins": [_today()], "caching": None}
 
     if mode == "toolbox":
         return create_harness(

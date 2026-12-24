@@ -57,8 +57,6 @@ def isolated(monkeypatch, tmp_path):
     for name in (
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GROQ_API_KEY",
         "AGENT_PACK_DIR",
         "SESSION_STORE",
         "MEMORY_STORE",

@@ -29,7 +29,7 @@ change-model-same-context-sample/
 │
 ├── 02-web/                PLAN 2: static UI (index.html, app.js, style.css), no build step
 │
-├── 03-open-source/        PLAN 3: open source or free-tier only
+├── 03-open-source/        PLAN 3: open-source projects only
 │   ├── 01-native-box/     version 1: no Docker, sandboxed with Strands Box
 │   ├── 02-docker-compose/ version 2
 │   ├── 03-kubernetes/     version 3
@@ -173,23 +173,29 @@ flowchart LR
 
 ## 2. The runner and its three adapters
 
-One async generator, `run_turn(session_id, prompt, mode, model_spec)`, yields wire events. Three
-thin adapters call it. This is the entire "infrastructure-specific" code.
+One async generator, `run_turn(session_id, prompt, mode, model_spec)`, yields wire events.
+`api.handle(body)` wraps it in the single request contract of [API.md](./API.md) (`POST
+/invocations` with an `action`, because AgentCore Runtime has only `/invocations` and `/ping`).
+Three thin adapters call `api.handle` and only serialize. This is the entire
+"infrastructure-specific" code, and each adapter belongs to one track: FastAPI to the
+open-source track only, the Lambda handler (behind API Gateway) and the AgentCore entrypoint to
+the AWS track.
 
 ```mermaid
 flowchart TB
     subgraph core
         RT[run_turn]
     end
-    FA[FastAPI<br/>/invocations SSE, /ping] --> RT
-    LH[Lambda handler<br/>JSON] --> RT
-    AC[AgentCore entrypoint<br/>SSE] --> RT
+    API[api.handle] --> RT
+    FA[FastAPI, open-source track<br/>/invocations SSE, /ping] --> API
+    LH[Lambda handler behind API Gateway, AWS track<br/>JSON] --> API
+    AC[AgentCore entrypoint, AWS track<br/>SSE] --> API
     RT --> AG[Strands harness agent]
 ```
 
 | Adapter | Used by | Why this shape |
 |---|---|---|
-| FastAPI with `/invocations` and `/ping` | native, Strands Box, Compose, Kubernetes, OpenTofu VM | exactly the shape the Strands deploy guides use ([deploy overview](https://strandsagents.com/docs/user-guide/sdk/deploy/)); `stream_async` to SSE is the documented pattern ([async iterators](https://strandsagents.com/docs/user-guide/sdk/streaming/async-iterators/)) |
+| FastAPI with `/invocations` and `/ping` | open-source track only (ECS Fargate from OpenTofu, or any container host) | exactly the shape the Strands deploy guides use ([deploy overview](https://strandsagents.com/docs/user-guide/sdk/deploy/)); `stream_async` to SSE is the documented pattern ([async iterators](https://strandsagents.com/docs/user-guide/sdk/streaming/async-iterators/)) |
 | Lambda handler | AWS version A | the Strands Lambda guide; **that guide states it does not implement streaming** ([Lambda deploy](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/)), so the response is one JSON document with the events collected |
 | `BedrockAgentCoreApp` entrypoint | AWS version B | AgentCore Runtime contract: `/invocations` returns JSON or SSE, `/ping` for health ([HTTP protocol contract](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html)) |
 
@@ -206,17 +212,19 @@ ends with an event).
 
 | File | What it does | Why it earns its place |
 |---|---|---|
-| `model_swap/registry.py` | allowlist (`models.json`) and `spec -> Model` builders | the browser must never name an arbitrary model id or endpoint; the SDK has one class per provider but no allowlist |
+| `model_swap/registry.py` | allowlist (`models.json`) and `spec -> Model` builders for OpenAI, Anthropic, Bedrock and Ollama, with the same classes and prompt-caching settings `create_harness` picks for a `provider/name` string | the browser must never name an arbitrary model id; a model switch needs a `Model` instance and the harness keeps its string resolver private. Providers not tested for real were removed |
 | `model_swap/secrets.py` | one place that reads credentials, plus `redact` | credentials come from env, files, Docker secrets or Secrets Manager depending on the target; logs and events must not carry them |
 | `model_swap/state.py` | `SESSION_STORE` / `MEMORY_STORE` env var to an SDK `Storage` | selects among SDK classes (`InMemoryStorage`, `LocalFileStorage`, `S3Storage`, DynamoDB); no storage logic of ours |
 | `model_swap/agent.py` | `build_agent(mode, spec, session_id)`: one `create_harness(...)` call per mode, one `Agent(...)` for SDK mode | three modes are the demo; the pack directory is the only input, so new tools and skills need no code. Inside it: pack tools loaded as objects (private `_*.py` skipped, duplicate names raise), `builtin_plugins=[]` plus a date-only `ContextInjector`, `pack_dir()` resolved to an absolute path |
-| `model_swap/runner.py` | `run_turn`: validate, get agent, switch model, stream, add metrics | the part the SDK does not provide: trust-boundary checks, per-session cache, wire events and the numbers the UI shows |
+| `model_swap/runner.py` | `run_turn`: validate, get agent, switch model, stream, add metrics; `describe_agent(mode)`: the live agent's tools and the pack's skills | the part the SDK does not provide: trust-boundary checks, per-session cache, wire events and the numbers the UI shows |
+| `model_swap/api.py` | `handle(body)`: the `action` dispatch of [API.md](./API.md) | one contract for three adapters, so none of them repeats input checks or routing |
+| `model_swap/telemetry.py` | starts Strands' OTLP export when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | the documented `StrandsTelemetry().setup_otlp_exporter()`; configuration stays in the standard `OTEL_*` variables |
 | `model_swap/models.json` | the allowlist data | data, not code, so a deployer edits a file instead of Python |
 | `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`). Not in the wheel: deployments copy it |
 | `tests/show_agent.py` | opt-in script (not collected by pytest): prints the tool names, schema keys and system prompt of each mode, offline; live with one prompt it also prints the `<available_skills>` block, tool calls and usage | the documentation claims about what the model is given come from its output; it needs no dependency beyond the package |
 | `pyproject.toml` package data | declares `models.json` for `model_swap` | the wheel lacked it, so a non-editable install failed at the first registry call |
 | `builtin_plugins=[]` and `ContextInjector` (in `agent.py`) | replaces the harness `environment` plugin by the date only | that plugin sent the working directory and `AGENTS.md` of the server process to the model; a travel agent needs only the date ([Context Injector](https://strandsagents.com/docs/user-guide/sdk/plugins/context-injector/index.md)) |
-| `tests/` | `FakeModel` tests, `smoke_openai.py`, `show_agent.py` | the switch and the guards are proven without network; the smoke script proves it against a real provider |
+| `tests/` | `FakeModel` tests, `live_swap.py`, `show_agent.py` | the guards are regression-tested without network; `live_swap.py` is the real proof: four providers, three modes, in process or against any deployment URL |
 
 ### Turn flow
 
@@ -251,7 +259,11 @@ Guards in `run_turn`, and the reason for each:
 - Tool results sent to the browser are cut at 2000 characters and pass through `redact`.
 - Every exception becomes one `error` event with the message redacted.
 
-### Measured behavior (OpenAI, this repository's own runs)
+### Measured behavior (this repository's own runs)
+
+Latest: [05-evals/runs/2026-12-24-local.md](../05-evals/runs/2026-12-24-local.md), real OpenAI,
+Anthropic, Bedrock and Ollama in one conversation per mode, all three modes green. The table
+below is from the first build session (OpenAI only, models of that time).
 
 | Check | Result |
 |---|---|
@@ -264,9 +276,7 @@ Guards in `run_turn`, and the reason for each:
 
 Reading: skills are loaded by the model's judgment (progressive disclosure), so how reliably a
 skill triggers depends on the model. That is a property of skills, not a bug in the sample, and
-it is worth showing when switching models. The Anthropic provider is written and covered by
-tests with a fake, but was not run against the real API: no `ANTHROPIC_API_KEY` in the build
-session.
+it is worth showing when switching models.
 
 ## 3. Credentials
 

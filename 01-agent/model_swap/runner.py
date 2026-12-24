@@ -1,7 +1,8 @@
 """One conversation turn as a stream of wire events.
 
-``run_turn`` is the only function the adapters (FastAPI SSE, Lambda, AgentCore) call. It does
-four things the SDK does not do for us:
+``run_turn`` is the function the adapters (FastAPI in the open-source track, the Lambda handler
+behind API Gateway and the AgentCore entrypoint in the AWS track) call for a turn; ``describe_agent``
+feeds the UI's tools and skills panel. ``run_turn`` does four things the SDK does not do for us:
 
 1. validates input at the trust boundary (session id, prompt length, mode, model allowlist);
 2. keeps one agent per session in process, rebuilt from the session store on a cache miss;
@@ -21,14 +22,16 @@ import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from strands import Agent
 from strands.vended_plugins.cost_estimator import GenAIPricesEstimator
+from strands.vended_plugins.skills import Skill
 
 from . import state
-from .agent import MODES, build_agent
-from .registry import ModelNotAllowed, ModelUnavailable, build_model, get_info
+from .agent import MODES, build_agent, pack_dir
+from .registry import ModelNotAllowed, ModelUnavailable, build_model, default_spec, get_info
 from .secrets import redact
 
 logger = logging.getLogger(__name__)
@@ -61,8 +64,9 @@ _CACHE: OrderedDict[str, _Entry] = OrderedDict()
 
 
 def reset_cache() -> None:
-    """Forget cached agents (tests, or after changing the pack)."""
+    """Forget cached agents and descriptions (tests, or after changing the pack)."""
     _CACHE.clear()
+    describe_agent.cache_clear()
 
 
 def get_agent(session_id: str, mode: str, model_spec: str) -> tuple[Agent, str | None]:
@@ -182,3 +186,23 @@ async def run_turn(session_id: str, prompt: str, mode: str, model_spec: str) -> 
     except Exception as error:
         logger.exception("turn failed")
         yield {"type": "error", "message": redact(f"{type(error).__name__}: {error}")}
+
+
+@cache
+def describe_agent(mode: str) -> dict[str, Any]:
+    """What the model is given in ``mode``: the live agent's tools and the pack's skills.
+
+    Tools come from a real agent built for the mode (no session), so harness built-ins show up as
+    they do in a turn. Skills are read with the SDK's own loader from the folder builder mode uses.
+    Cached: the pack is read once per process (no hot reload).
+    """
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    agent = build_agent(mode, default_spec(), None)
+    specs = agent.tool_registry.get_all_tool_specs()
+    skills = Skill.from_directory(pack_dir() / "skills") if mode == "builder" else []
+    return {
+        "mode": mode,
+        "tools": [{"name": s["name"], "description": s.get("description", "")} for s in specs],
+        "skills": [{"name": s.name, "description": s.description} for s in skills],
+    }

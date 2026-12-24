@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 
 _RESOLVED: set[str] = set()
 _KEY_SHAPES = re.compile(
-    r"(sk-[A-Za-z0-9_\-]{16,}|sk-ant-[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{30,}|gsk_[A-Za-z0-9]{20,}|"
-    r"AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._\-]{20,})"
+    r"(sk-[A-Za-z0-9_\-]{16,}|sk-ant-[A-Za-z0-9_\-]{16,}|"
+    r"(?:AKIA|ASIA)[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._\-]{20,})"
 )
 
 

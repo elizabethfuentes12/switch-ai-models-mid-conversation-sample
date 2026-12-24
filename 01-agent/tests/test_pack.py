@@ -11,7 +11,7 @@ from conftest import collect
 from model_swap.agent import build_agent, pack_dir
 
 TRAVEL = Path(__file__).resolve().parents[1] / "packs" / "travel"
-A = "openai/gpt-4.1-mini"
+A = "openai/gpt-6-luna"
 
 NEW_TOOL = '''
 from strands import tool

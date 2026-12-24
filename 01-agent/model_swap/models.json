@@ -1,20 +1,14 @@
 {
-  "_comment": "Server-side model allowlist. Clients can only pick a spec listed here. Add your own entries or point MODEL_ALLOWLIST_FILE at another file. kind: api (hosted, per-token price), local (open weights on hardware you control), managed (Amazon Bedrock). Tokens are hidden in the UI for kind=local.",
-  "default": "openai/gpt-4.1-mini",
+  "_comment": "Server-side model allowlist. Clients can only pick a spec listed here; point MODEL_ALLOWLIST_FILE at another file to change it. kind: api (hosted, per-token price), managed (Amazon Bedrock), local (open weights on hardware you control). Tokens are hidden in the UI for kind=local.",
+  "default": "openai/gpt-6-luna",
   "models": [
-    {"spec": "openai/gpt-4.1-mini", "label": "GPT-4.1 mini", "kind": "api"},
-    {"spec": "openai/gpt-4.1", "label": "GPT-4.1", "kind": "api"},
-    {"spec": "openai/gpt-5.1", "label": "GPT-5.1", "kind": "api"},
-    {"spec": "anthropic/claude-haiku-4-5-20251001", "label": "Claude Haiku 4.5", "kind": "api"},
-    {"spec": "anthropic/claude-sonnet-4-5", "label": "Claude Sonnet 4.5", "kind": "api"},
-    {"spec": "gemini/gemini-2.5-flash", "label": "Gemini 2.5 Flash (free tier)", "kind": "api"},
-    {"spec": "groq/llama-3.3-70b-versatile", "label": "Llama 3.3 70B on Groq (free tier)", "kind": "api"},
-    {"spec": "openrouter/qwen/qwen3-32b:free", "label": "Qwen3 32B on OpenRouter (free)", "kind": "api"},
-    {"spec": "mistral/mistral-small-latest", "label": "Mistral Small (free tier)", "kind": "api"},
-    {"spec": "ollama/qwen3:4b", "label": "Qwen3 4B (Ollama, local)", "kind": "local"},
-    {"spec": "ollama/qwen3:1.7b", "label": "Qwen3 1.7B (Ollama, local)", "kind": "local"},
-    {"spec": "lambda-vllm/qwen3-8b", "label": "Qwen3 8B (vLLM on Lambda GPU, self-hosted)", "kind": "local"},
-    {"spec": "bedrock/us.amazon.nova-pro-v1:0", "label": "Amazon Nova Pro (Bedrock, managed)", "kind": "managed"},
-    {"spec": "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0", "label": "Claude Sonnet 4.5 (Bedrock, managed)", "kind": "managed"}
+    {"spec": "openai/gpt-6-luna", "label": "GPT-6 Luna (OpenAI)", "kind": "api"},
+    {"spec": "openai/gpt-6.2-sol", "label": "GPT-6.2 Sol (OpenAI)", "kind": "api"},
+    {"spec": "anthropic/claude-haiku-5-5", "label": "Claude Haiku 5.5 (Anthropic)", "kind": "api"},
+    {"spec": "anthropic/claude-sonnet-5-6", "label": "Claude Sonnet 5.6 (Anthropic)", "kind": "api"},
+    {"spec": "bedrock/us.amazon.nova-2-lite-v1:0", "label": "Amazon Nova 2 Lite (Bedrock, managed)", "kind": "managed"},
+    {"spec": "bedrock/openai.gpt-oss-120b-1:0", "label": "gpt-oss-120b open weights (Bedrock, managed)", "kind": "managed"},
+    {"spec": "ollama/qwen3:4b", "label": "Qwen3 4B (Ollama, open weights)", "kind": "local"},
+    {"spec": "ollama/lfm3:1.7b", "label": "LFM3 1.7B (Ollama, open weights)", "kind": "local"}
   ]
 }

@@ -4,7 +4,7 @@ import pytest
 from conftest import collect
 from model_swap import runner
 
-A, B = "openai/gpt-4.1-mini", "openai/gpt-5.1"
+A, B = "openai/gpt-6-luna", "openai/gpt-6.2-sol"
 
 
 def texts(events):
@@ -103,7 +103,7 @@ async def test_unavailable_model_keeps_the_old_one(fakes, monkeypatch):
         raise registry.ModelUnavailable("no key")
 
     monkeypatch.setitem(registry._BUILDERS, "anthropic", broken)
-    events = await collect("s1", "hi", "toolbox", "anthropic/claude-sonnet-4-5")
+    events = await collect("s1", "hi", "toolbox", "anthropic/claude-sonnet-5-6")
     assert events[0]["type"] == "error"
     assert of_type(await collect("s1", "again", "toolbox", A), "text")
 
@@ -113,3 +113,18 @@ async def test_cache_is_bounded(fakes, monkeypatch):
     for i in range(4):
         await collect(f"s{i}", "hi", "toolbox", A)
     assert len(runner._CACHE) == 2
+
+
+@pytest.mark.parametrize(
+    ("mode", "tools", "skills"),
+    [
+        ("toolbox", {"get_weather", "convert_currency"}, []),
+        ("builder", {"read", "skills"}, ["budget-check", "trip-itinerary"]),
+        ("sdk", {"get_weather", "convert_currency"}, []),
+    ],
+)
+def test_describe_agent_lists_what_the_mode_gives_the_model(fakes, mode, tools, skills):
+    described = runner.describe_agent(mode)
+    assert tools <= {t["name"] for t in described["tools"]}
+    assert [s["name"] for s in described["skills"]] == skills
+    assert "shell" not in {t["name"] for t in described["tools"]}

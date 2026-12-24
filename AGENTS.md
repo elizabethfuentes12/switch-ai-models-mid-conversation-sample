@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Sample: one Strands harness agent whose model, memory backend and tool pool are swapped
-without losing the conversation, runnable on a laptop, in a fully open-source stack, in AWS
-Lambda and in Amazon Bedrock AgentCore. Full design and phase order in `PLAN.md`; read it
+Sample: one Strands harness agent that switches model mid-conversation (OpenAI, Anthropic,
+Amazon Bedrock, Ollama) without losing the context, runnable on a laptop, in an open-source
+stack (OpenTofu, ECS Fargate) and on AWS (CDK: API Gateway + Lambda, AgentCore Runtime). Full design and phase order in `PLAN.md`; read it
 before changing scope.
 
 ## Layout
@@ -10,24 +10,32 @@ before changing scope.
 Numbered folders in reading and deploy order; full tree and the reason for each piece in
 `docs/ARCHITECTURE.md`.
 
-- `01-agent/`: the agent. Python package `model_swap/` (registry, secrets, state, runner, agent
-  builder), `packs/<name>/` (instructions, `tools/`, `skills/`), `tests/`.
-- `docs/`: `ARCHITECTURE.md` (design, file justification) and `TOOLS-AND-SKILLS.md` (the pack: what the
-  model receives, how to add a tool or skill, packaging per runtime, the optional tool pool).
+- `01-agent/`: the agent. Python package `model_swap/` (`registry`, `secrets`, `state`, `agent`,
+  `runner`, `api` = the request contract, `telemetry` = OTLP export), `packs/<name>/`
+  (instructions, `tools/`, `skills/`), `tests/` (offline unit tests, `live_swap.py` real check).
+- `docs/`: `ARCHITECTURE.md` (design, file justification), `API.md` (the contract every
+  deployment serves), `TOOLS-AND-SKILLS.md` (the pack: what the model receives, how to add a tool or skill).
 - `02-web/`: static UI, no build step.
-- `03-open-source/`: `01-native-box`, `02-docker-compose`, `03-kubernetes`, `04-opentofu`.
-- `04-aws/`: CDK stacks `01-base`, `02-lambda`, `03-agentcore`, `04-extras`.
-- `05-evals/`: experiments and `METHODOLOGY.md`.
+- `03-open-source/`: FastAPI `server/`, OpenTofu `04-opentofu/` (ECS Fargate + Ollama sidecar).
+- `04-aws/`: CDK stacks `01-base`, `02-lambda`, `03-agentcore`.
+- `05-evals/`: `runs/` (evidence of each real run), later the evals.
 
 ## Commands
 
-- Setup: `uv venv --python 3.13 .venv && uv pip install -e ".[dev]"` (from the repo root).
-  The `aws` extra (`strands-dynamodb-storage`, `boto3`, `bedrock-agentcore`) is not in `dev`; the
-  dynamodb case of `test_aws_backend_without_settings_names_the_missing_variable` needs it.
+- Setup: `uv sync --extra dev --extra aws --extra server` (from the repo root; `uv.lock` pins
+  every package). Extras: `server` = FastAPI and uvicorn, open-source track only; `aws` = boto3,
+  `strands-dynamodb-storage`, `bedrock-agentcore` (the dynamodb test case needs it); `dev` = pytest,
+  httpx, ruff. The core install has no FastAPI.
 - Tests: `pytest` from the repo root (config in `pyproject.toml`; `01-agent/tests`). They use a
   `FakeModel` and open no network connection.
-- Real-provider smoke (opt-in, costs cents): `python 01-agent/tests/smoke_openai.py [anthropic]`
-  with `OPENAI_API_KEY` set (and `ANTHROPIC_API_KEY` for `anthropic`).
+- Real check (opt-in, costs cents, the gate of every phase):
+  `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py`
+  needs `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, Bedrock access and Ollama on `127.0.0.1:11434` with
+  `qwen3:4b`. One conversation per mode, one provider per turn. Against a deployment:
+  `--url <base-url>` with `AGENT_TOKEN` (a Cognito access token) set. `--models` and `--modes` override.
+- Traces locally: run Jaeger v2 bound to localhost (`jaeger --set=extensions.jaeger_query.http.endpoint=127.0.0.1:16686
+  --set=extensions.jaeger_query.grpc.endpoint=127.0.0.1:16685`) and set
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`; query `http://127.0.0.1:16686/api/v3/traces`.
 - Lint and format: `ruff check --fix 01-agent && ruff format 01-agent`.
 - Use another pack with no code change: `AGENT_PACK_DIR=/path/to/pack` (same shape as
   `01-agent/packs/travel`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`). The value is
@@ -43,11 +51,21 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Credentials come only from environment variables (local `.env`, Docker secrets, Strands Box
   routes, AWS Secrets Manager). Never in code, logs, traces, the browser payload, or this file.
 - Model ids reach the server only through the allowlist in `model_swap/registry.py`.
-- "Open source model" means open weights running on infrastructure you control (Ollama,
-  self-hosted vLLM). Bedrock models are labeled "managed".
+- "Open source model" means open weights running on infrastructure you control (Ollama).
+  Bedrock models are labeled "managed", including open-weight ones such as `gpt-oss-120b`.
+- Providers are the four tested for real (`openai`, `anthropic`, `bedrock`, `ollama`). Do not add
+  a provider without a real `live_swap.py` run. Model ids are current ones (checked against each
+  provider's model list on 2026-12-24); refresh them the same way.
 - Switching the model is `agent.model = build_model(spec)` and nothing else; do not add routers,
-  middleware or a second history store. `run_turn` in `runner.py` is the only entry point the
-  adapters call.
+  middleware or a second history store. Adapters call only `api.handle(body)` (docs/API.md) and
+  serialize its events; `POST /invocations` + `GET /ping` on every target.
+- Tracks: AWS infrastructure only with AWS CDK, never FastAPI or Docker there (API Gateway +
+  Lambda handler, AgentCore entrypoint). Open-source track only open-source projects,
+  infrastructure only with OpenTofu, tested on ECS Fargate (not AgentCore).
+- The registry builds each provider with the class and `CacheConfig` the harness would pick for a
+  `provider/name` string; `create_harness(caching=None)` because caching is set on the instance.
+- Every local service binds to `127.0.0.1` (Ollama, Jaeger). Never print or commit an account id;
+  cost numbers are printed with 6 decimals so they never look like one to the secret scanner.
 - Pack tools load as objects (`load_tools_from_file_path`), not path strings: duplicate tool names
   across files raise, a public file without a tool raises naming the file. Do not switch back to path
   strings (tools become dynamic and duplicates are replaced silently).
@@ -56,8 +74,6 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   model input.
 - The pack is not inside the wheel. Every image or zip copies the pack folder and sets
   `AGENT_PACK_DIR`. No hot reload: a new tool or skill is seen by the next agent build.
-- A per-invocation tool pool (hook that trims the registry) is a documented optional pattern, not
-  code; never trim `retrieve_context`, `skills` or `read` (docs section 8b).
 - Builder mode has no `shell` on purpose (host shell risk); see `docs/ARCHITECTURE.md`.
 - Tests must not contain literal strings shaped like API keys (gitleaks flags them); build fake
   keys at runtime. Run `gitleaks detect --source . --redact` and read its exit code before committing.
@@ -68,17 +84,15 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 ## State
 
 - Phase 0 (skeleton, governance, gitleaks, pre-commit) done.
-- Phase 1 (agent, runner, tests) done: `pytest` 43 passed in an environment with
-  `strands-dynamodb-storage` installed (without it the dynamodb case fails with
-  `ModuleNotFoundError`); real OpenAI runs verified the model
-  switch, per-model tokens and cost, builder and sdk modes, and a new tool and skill picked up
-  from a copied pack. Not verified: Anthropic (no key in the build session), Docker, AWS.
-- Skill loading is model-dependent: with the environment plugin off, `packing-list` was called 3/3
-  on `gpt-4.1-mini`, `gpt-4.1`, `gpt-5.1` but the reference file was read 2/3, 0/3, 3/3 (N=3, one
-  prompt; table in `docs/TOOLS-AND-SKILLS.md` section 8).
-- Verified by running: pack tools as objects, date-only injection, `models.json` in the wheel and a
-  non-editable install with `AGENT_PACK_DIR`, absolute `AGENT_PACK_DIR`, lifecycle (no hot reload),
-  the tool pool hook on `gpt-4.1-mini`. Not verified: Docker, AWS (Lambda, AgentCore, CDK),
-  Kubernetes, OpenTofu, Anthropic, Ollama, the FastAPI/Lambda/AgentCore adapters (do not exist),
-  FAISS or Bedrock embeddings, the AgentCore Tool Search plugin.
-- Phases 2 to 8 pending; see `PLAN.md`.
+- Phase 1 (agent core) done and re-verified on 2026-12-24: `pytest` 54 passed offline;
+  `live_swap.py` green with real `openai/gpt-6-luna`, `anthropic/claude-haiku-5-5`,
+  `bedrock/us.amazon.nova-2-lite-v1:0` and `ollama/qwen3:4b` in toolbox, builder and sdk (codeword
+  and an earlier tool result recalled across providers, builder loads a skill); Jaeger traces show
+  every model in `gen_ai.request.model` and no key. Evidence: `05-evals/runs/2026-12-24-local.md`.
+- Changes in that pass: registry reduced to the four tested providers (Gemini, Groq, OpenRouter,
+  Mistral, generic OpenAI-compatible and the missing `lambda_vllm` module removed), current model
+  ids, prompt caching configured on the instances, `api.py` contract, `describe_agent`,
+  `telemetry.py`, `live_swap.py` replaces `smoke_openai.py`, dependencies pinned with `uv.lock`,
+  FastAPI moved to the `server` extra.
+- Skill loading is model-dependent (older table in `docs/TOOLS-AND-SKILLS.md` section 8).
+- Not verified yet: every deployment (phases 2 to 5), the web UI, Strands Box. See `PLAN.md`.
