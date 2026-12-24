@@ -10,7 +10,7 @@ It passes only if, for every mode:
 
 * every turn after the first reports ``model_switched`` with more messages kept than before;
 * every model after the first repeats the codeword it was never told directly;
-* the third turn recalls a number that only an earlier tool result contained (toolbox, sdk);
+* the third turn recalls the error line that only the first model's tool result held (toolbox, sdk);
 * the first model loads a skill (builder, which has skills and no pack tools);
 * no event carries a credential from this shell's environment.
 
@@ -33,22 +33,22 @@ DEFAULT_CHAIN = (
     "openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,ollama/qwen3:4b"
 )
 CODEWORD = "ORCA-731"
+BROKEN = "def average(values):\n    total = sum(values)\n    return total / len(values\n"
 PROMPTS = [
     (
-        f"My name is Eli and my booking codeword is {CODEWORD}. I am planning Lisbon in June. "
-        "What weather should I expect? Use your tools."
+        f"My name is Eli and my project codeword is {CODEWORD}. Check this Python for syntax errors "
+        f"with your tool:\n```python\n{BROKEN}```"
     ),
-    "Convert 200 USD to EUR for me, and tell me my codeword.",
-    (
-        "Without calling any tool: what average high temperature did you find for Lisbon in June, "
-        "and what is my codeword?"
-    ),
-    "Repeat my name, my city and my codeword.",
+    "Fix it so an empty list returns 0.0 instead of failing, and tell me my codeword.",
+    "Without calling any tool: on which line was the syntax error, and what is my codeword?",
+    "Repeat my name, my codeword and the language of the code.",
 ]
 # Builder has skills instead of pack tools, so its first turn asks for what a skill covers.
 BUILDER_FIRST = (
-    f"My name is Eli and my booking codeword is {CODEWORD}. Plan a 2-day itinerary for Lisbon in June."
+    f"My name is Eli and my project codeword is {CODEWORD}. Review this Python function:\n"
+    f"```python\n{BROKEN}```"
 )
+FIRST_TOOL = "check_python_syntax"
 
 
 def _secrets() -> list[str]:
@@ -102,7 +102,7 @@ def _summary(events: list[dict]) -> dict:
 
 async def run_mode(send, mode: str, chain: list[str]) -> list[str]:
     session = f"live-{mode}-{uuid.uuid4().hex[:8]}"
-    failures, kept, weather_numbers = [], 0, set()
+    failures, kept, tool_numbers = [], 0, set()
     secrets = _secrets()
     print(f"\n== mode {mode} (session {session})")
     prompts = [BUILDER_FIRST, *PROMPTS[1:]] if mode == "builder" else PROMPTS
@@ -123,8 +123,8 @@ async def run_mode(send, mode: str, chain: list[str]) -> list[str]:
             failures.append(f"{tag}: a credential appeared in the events")
         if turn == 0:
             skill_loaded = "skills" in r["tools"]
-            if "get_weather" in r["tools"]:
-                weather_numbers = set(re.findall(r"\d+(?:\.\d+)?", r["results"]))
+            if FIRST_TOOL in r["tools"]:
+                tool_numbers = set(re.findall(r"\d+(?:\.\d+)?", r["results"]))
             continue
         if not r["switch"] or r["switch"]["messages_kept"] <= kept:
             failures.append(f"{tag}: no model_switched event with more messages kept")
@@ -132,16 +132,12 @@ async def run_mode(send, mode: str, chain: list[str]) -> list[str]:
             kept = r["switch"]["messages_kept"]
         if not re.search(r"ORCA[\s\-_]*731", r["text"], re.IGNORECASE):
             failures.append(f"{tag}: codeword lost")
-        if (
-            turn == 2
-            and weather_numbers
-            and not weather_numbers & set(re.findall(r"\d+(?:\.\d+)?", r["text"]))
-        ):
-            failures.append(f"{tag}: did not recall the earlier weather tool result")
+        if turn == 2 and tool_numbers and not tool_numbers & set(re.findall(r"\d+(?:\.\d+)?", r["text"])):
+            failures.append(f"{tag}: did not recall the earlier tool result")
     if mode == "builder" and not skill_loaded:
         failures.append("builder: the first model did not load a skill")
-    if mode != "builder" and not weather_numbers:
-        failures.append(f"{mode}: the first model did not call get_weather")
+    if mode != "builder" and not tool_numbers:
+        failures.append(f"{mode}: the first model did not call {FIRST_TOOL}")
     return failures
 
 

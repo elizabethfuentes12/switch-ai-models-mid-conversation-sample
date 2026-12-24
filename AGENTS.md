@@ -12,7 +12,9 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 
 - `01-agent/`: the agent. Python package `model_swap/` (`registry`, `secrets`, `state`, `agent`,
   `runner`, `api` = the request contract, `telemetry` = OTLP export), `packs/<name>/`
-  (instructions, `tools/`, `skills/`), `tests/` (offline unit tests, `live_swap.py` real check).
+  (`instructions.md`, `tools/`, `skills/`, optional `mcp.json`), `tests/` (offline unit tests,
+  `live_swap.py` real check). Default pack `coding` (coding assistant: `check_python_syntax`, nine
+  skills, MCP servers AWS Knowledge, DeepWiki, Context7); `travel` is a second example pack.
 - `docs/`: `ARCHITECTURE.md` (design, file justification), `API.md` (the contract every
   deployment serves), `TOOLS-AND-SKILLS.md` (the pack: what the model receives, how to add a tool or skill).
 - `02-web/`: static UI, no build step: `index.html`, `app.js`, `style.css`, `config.json` (API base and
@@ -39,9 +41,12 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   --set=extensions.jaeger_query.grpc.endpoint=127.0.0.1:16685`) and set
   `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`; query `http://127.0.0.1:16686/api/v3/traces`.
 - Lint and format: `ruff check --fix 01-agent && ruff format 01-agent`.
-- Use another pack with no code change: `AGENT_PACK_DIR=/path/to/pack` (same shape as
-  `01-agent/packs/travel`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`). The value is
-  resolved to an absolute path. Files in `tools/` starting with `_` are private helpers and are not loaded.
+- Use another pack with no code change: `AGENT_PACK=travel`, or `AGENT_PACK_DIR=/path/to/pack` (same
+  shape as `01-agent/packs/coding`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`,
+  `mcp.json`). The value is resolved to an absolute path. Files in `tools/` starting with `_` are
+  private helpers and are not loaded. `AGENT_MCP=off` skips the pack's MCP servers.
+- Record the README GIFs (real models, server running): `python 02-web/demo/record_demo.py` (needs
+  Playwright with Chrome, ffmpeg, gifski, gifsicle); output `images/demo/demo-<mode>.gif` and `.mp4`.
 - See what the model is given in each mode: `python 01-agent/tests/show_agent.py` (offline; add the
   argument `live` for one real builder turn, needs `OPENAI_API_KEY`; opt-in, not collected by pytest).
 - Secrets scan: `gitleaks detect --source . --redact` (runs in pre-commit too).
@@ -78,7 +83,13 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   model input.
 - The pack is not inside the wheel. Every image or zip copies the pack folder and sets
   `AGENT_PACK_DIR`. No hot reload: a new tool or skill is seen by the next agent build.
-- Builder mode has no `shell` on purpose (host shell risk); see `docs/ARCHITECTURE.md`.
+- Builder mode gets the harness `read`, `write`, `edit` and `shell` only with `AGENT_SANDBOX=box`,
+  meaning the process runs inside Strands Box. Elsewhere it has `programmatic_tool_caller` (Monty)
+  only: `read` alone could reach `/proc/self/environ` with temporary AWS credentials. Never set
+  `AGENT_SANDBOX=box` outside Box. Skills are self-contained `SKILL.md` files for the same reason.
+  Per-runtime state in `docs/ARCHITECTURE.md`, "Running code".
+- Ollama gets `options={"num_ctx": OLLAMA_NUM_CTX}` (default 16384): without it Ollama's server
+  truncates long prompts silently (seen in its log). Size Ollama hosts for that window.
 - Tests must not contain literal strings shaped like API keys (gitleaks flags them); build fake
   keys at runtime. Run `gitleaks detect --source . --redact` and read its exit code before committing.
 - Repository text is English; the owner's conversation is Spanish.
@@ -104,4 +115,9 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
 - Phase 3 (web UI) verified locally on 2026-12-24 in Chrome with real models in the three modes
   (evidence `05-evals/runs/2026-12-24-web-local.md`). Sign-in tested only against a stub identity
   provider; not yet against Cognito, AWS or ECS.
-- Not verified yet: every deployment (phases 2, 4, 5), Strands Box. See `PLAN.md`.
+- Coding pack is the default since 2026-12-24: `live_swap.py` green with MCP on in the three modes
+  with real OpenAI, Anthropic, Bedrock and Ollama (evidence `05-evals/runs/2026-12-24-local-coding.md`,
+  including the Ollama truncation finding). `runner` stores the last model in `agent.state`, so a new
+  process (cold start, new AgentCore session) still reports `model_switched`.
+- Not verified yet: Strands Box on any target, the open-source deployment (phase 2), the AWS stacks
+  with the coding pack. See `PLAN.md`.

@@ -140,3 +140,17 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .items li strong { color: var(--green); }
 .items li span { color: var(--muted); display: block; }
 .items .none { color: var(--muted); }
+
+/* Desktop: the page is exactly one screen. The conversation and the side panels scroll on their own,
+   so the message box, the pond and the per-model totals stay in view (also in the README demo GIFs). */
+@media (min-width: 901px) {
+  body { height: 100vh; min-height: 0; overflow: hidden; }
+  .chat { min-height: 0; }
+  .log { max-height: none; min-height: 0; }
+  .side { min-height: 0; overflow-y: auto; }
+}
+@media (min-width: 901px) and (max-height: 820px) {
+  .top { padding: 10px 20px 8px; }
+  .top .sub { display: none; }
+  .pond { height: 112px; margin-top: 10px; }
+}

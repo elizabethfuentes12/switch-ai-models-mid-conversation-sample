@@ -1,7 +1,14 @@
 # Tools and skills: how a pack reaches the model
 
-A **pack** is a folder: `instructions.md`, `tools/*.py` and `skills/<name>/SKILL.md`. It is the only
-domain input of the agent, so a different domain needs no code change. This page says what the
+A **pack** is a folder: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md` and an optional
+`mcp.json` (standard `mcpServers` format). It is the only domain input of the agent, so a different
+domain needs no code change.
+
+> **Current default (2026-12-24):** the coding assistant pack, `01-agent/packs/coding`. The worked
+> examples below were measured on the travel pack, which is kept as a second pack. Two things
+> changed since: builder mode has no `read` outside Strands Box (skills are self-contained, the
+> travel references were folded into their `SKILL.md`), and packs can bring MCP servers. See
+> [ARCHITECTURE.md, Running code](./ARCHITECTURE.md#running-code). This page says what the
 model actually receives from a pack in each mode, how to add your own tool or skill, how the pack
 travels to each runtime, and what was and was not verified.
 

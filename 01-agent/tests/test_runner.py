@@ -41,10 +41,13 @@ async def test_same_model_does_not_emit_a_switch(fakes):
 async def test_history_survives_losing_the_process_cache(fakes):
     await collect("s1", "My name is Eli", "toolbox", A)
     runner.reset_cache()  # a restart or a Lambda cold start
-    await collect("s1", "What is my name?", "toolbox", B)
+    events = await collect("s1", "What is my name?", "toolbox", B)
     sent = fakes[B].seen_messages[0]
     assert sent[0]["content"][0]["text"] == "My name is Eli"
     assert len(sent) == 3
+    # the previous model travels with the session, so a new process still reports the switch
+    (switch,) = of_type(events, "model_switched")
+    assert switch["from"] == A and switch["to"] == B
 
 
 async def test_sessions_do_not_share_history(fakes):
@@ -119,7 +122,7 @@ async def test_cache_is_bounded(fakes, monkeypatch):
     ("mode", "tools", "skills"),
     [
         ("toolbox", {"get_weather", "convert_currency"}, []),
-        ("builder", {"read", "skills"}, ["budget-check", "trip-itinerary"]),
+        ("builder", {"skills", "programmatic_tool_caller"}, ["budget-check", "trip-itinerary"]),
         ("sdk", {"get_weather", "convert_currency"}, []),
     ],
 )

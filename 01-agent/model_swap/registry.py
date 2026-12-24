@@ -170,7 +170,11 @@ def _bedrock(info: ModelInfo) -> Model:
 def _ollama(info: ModelInfo) -> Model:  # Ollama has no prompt caching
     from strands.models.ollama import OllamaModel
 
-    return OllamaModel(_ollama_host(), model_id=info.name)
+    # Ollama's server cuts a prompt longer than its default context (2050 tokens in its log) and keeps
+    # only the most recent part, so the system prompt and the first turns vanish without an error.
+    # num_ctx sets the window per request (documented `options` of OllamaModel).
+    num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
+    return OllamaModel(_ollama_host(), model_id=info.name, options={"num_ctx": num_ctx})
 
 
 _BUILDERS: dict[str, Callable[[ModelInfo], Model]] = {

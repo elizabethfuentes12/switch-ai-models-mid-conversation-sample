@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "aws_knowledge": {
+      "url": "https://knowledge-mcp.global.api.aws",
+      "continue_on_error": true
+    },
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "continue_on_error": true
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "continue_on_error": true
+    }
+  }
+}

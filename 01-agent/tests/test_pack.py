@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 from conftest import collect
-from model_swap.agent import build_agent, pack_dir
+from model_swap.agent import _mcp_config, build_agent, pack_dir
 
-TRAVEL = Path(__file__).resolve().parents[1] / "packs" / "travel"
+PACKS = Path(__file__).resolve().parents[1] / "packs"
+TRAVEL, CODING = PACKS / "travel", PACKS / "coding"
 A = "openai/gpt-6-luna"
 
 NEW_TOOL = '''
@@ -42,8 +43,35 @@ def tool_names(agent):
     return set(agent.tool_registry.get_all_tools_config())
 
 
-def test_default_pack_is_travel():
-    assert pack_dir() == TRAVEL
+def test_default_pack_is_coding(monkeypatch):
+    monkeypatch.delenv("AGENT_PACK")
+    assert pack_dir() == CODING
+
+
+def test_coding_pack_tools_skills_and_mcp_config(fakes, monkeypatch):
+    monkeypatch.setenv("AGENT_PACK", "coding")
+    assert "check_python_syntax" in tool_names(build_agent("toolbox", A, "c1"))
+    assert "check_python_syntax" in tool_names(build_agent("sdk", A, "c2"))
+    assert _mcp_config(CODING) is None  # AGENT_MCP=off
+    monkeypatch.setenv("AGENT_MCP", "on")
+    assert _mcp_config(CODING) == str(CODING / "mcp.json")
+    assert _mcp_config(TRAVEL) is None  # no mcp.json
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("def f(x):\n    return x\n", {"valid": True, "definitions": ["f"]}),
+        ("def f(x)\n    return x\n", {"valid": False, "line": 1}),
+        ("x" * 20_001, {"valid": False}),
+    ],
+)
+def test_check_python_syntax_parses_without_running(code, expected):
+    from strands.tools.loader import load_tools_from_file_path
+
+    (check,) = load_tools_from_file_path(str(CODING / "tools" / "code.py"))
+    result = check._tool_func(code)
+    assert expected.items() <= result.items()
 
 
 def test_toolbox_and_sdk_expose_the_pack_tools_and_builder_does_not(fakes):
@@ -52,8 +80,15 @@ def test_toolbox_and_sdk_expose_the_pack_tools_and_builder_does_not(fakes):
     assert travel <= tool_names(build_agent("sdk", A, "t2"))
     builder = tool_names(build_agent("builder", A, "t3"))
     assert not travel & builder
-    assert {"skills", "read", "programmatic_tool_caller"} <= builder
-    assert "shell" not in builder and "shell" not in tool_names(build_agent("toolbox", A, "t4"))
+    assert {"skills", "programmatic_tool_caller"} <= builder
+    assert "shell" not in tool_names(build_agent("toolbox", A, "t4"))
+
+
+def test_builder_gets_host_file_and_shell_tools_only_inside_strands_box(fakes, monkeypatch):
+    host_tools = {"read", "write", "edit", "shell"}
+    assert not host_tools & tool_names(build_agent("builder", A, "s1"))
+    monkeypatch.setenv("AGENT_SANDBOX", "box")
+    assert host_tools <= tool_names(build_agent("builder", A, "s2"))
 
 
 def test_new_tool_file_appears_without_code_changes(fakes, monkeypatch, tmp_path):

@@ -58,6 +58,7 @@ def isolated(monkeypatch, tmp_path):
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "AGENT_PACK_DIR",
+        "AGENT_SANDBOX",
         "SESSION_STORE",
         "MEMORY_STORE",
         "MODEL_ALLOWLIST_FILE",
@@ -65,6 +66,10 @@ def isolated(monkeypatch, tmp_path):
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MEMORY_STORE", "none")
+    # The generic tests use the travel pack (no mcp.json); AGENT_MCP=off keeps every test offline.
+    monkeypatch.setenv("AGENT_PACK", "travel")
+    monkeypatch.setenv("AGENT_MCP", "off")
+    monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:9")  # closed port: no local Ollama is consulted
     monkeypatch.chdir(tmp_path)
     registry.clear_cache()
     runner.reset_cache()

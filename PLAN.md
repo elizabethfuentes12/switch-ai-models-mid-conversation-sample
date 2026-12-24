@@ -99,6 +99,9 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
 - Providers tested for real: OpenAI, Anthropic, Amazon Bedrock, Ollama. Others were removed
   from the registry rather than kept untested.
 - Semantic tool selection is out of scope.
+- Default pack: a coding assistant (skills per language and per task, MCP docs servers). Code runs
+  in the harness shell only inside Strands Box; elsewhere in the Monty sandbox of
+  `programmatic_tool_caller`. Lambda has no documented Box path (docs/ARCHITECTURE.md, Running code).
 - Repository text in English; conversation with the owner in Spanish.
 
 ## Open points

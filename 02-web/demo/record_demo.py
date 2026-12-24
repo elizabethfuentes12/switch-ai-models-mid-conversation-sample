@@ -1,0 +1,141 @@
+"""Record the README demo GIFs of the web UI against a running server, with real models.
+
+    pip install playwright==<pinned> && playwright install chromium   # or channel="chrome"
+    python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
+
+One GIF per mode. Each starts with a conversation already running (one turn, not shown), then shows
+two turns on two other models: the switch divider, the answer from the shared context, and the
+per-model token and cost totals. Waiting for a model is sped up so each GIF stays short; typing and
+the finished answer play at normal speed. GIFs follow the usual README guidance: one window, about
+20 seconds, 12 fps, 960 px wide, well under 10 MB (encoded with gifski, then gifsicle -O3).
+Needs ffmpeg, gifski and gifsicle on PATH. Opt-in tool, not part of the package or the tests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.async_api import Page, async_playwright
+
+VIEWPORT = {"width": 1100, "height": 760}
+GIF_WIDTH, FPS, WAIT_SECONDS, HOLD_SECONDS = 960, 12, 2.5, 2.5
+
+BROKEN = "def average(values):\n    total = sum(values)\n    return total / len(values\n"
+REVIEW = f"I'm Eli and I work on a Python API. Check this for syntax errors:\n```python\n{BROKEN}```"
+
+# mode -> (warm-up turn, then the two recorded turns); each turn is (model spec, prompt)
+SCENES = {
+    "toolbox": [
+        ("openai/gpt-6-luna", REVIEW),
+        ("anthropic/claude-haiku-5-5", "Fix it so an empty list returns 0.0, and add one pytest test."),
+        ("ollama/qwen3:4b", "Without tools: on which line was the syntax error? One line."),
+    ],
+    "builder": [
+        ("anthropic/claude-sonnet-5-6", f"I'm Eli. Review this Python function:\n```python\n{BROKEN}```"),
+        ("openai/gpt-6.2-sol", "Now write it in Rust with idiomatic error handling."),
+        (
+            "bedrock/us.amazon.nova-2-lite-v1:0",
+            "Check the AWS docs: what is the maximum timeout of a Lambda function?",
+        ),
+    ],
+    "sdk": [
+        ("bedrock/us.amazon.nova-2-lite-v1:0", REVIEW),
+        ("openai/gpt-6.2-sol", "Explain the fix in two sentences."),
+        ("anthropic/claude-haiku-5-5", "Ask DeepWiki: what is strands-agents/harness-sdk? Two sentences."),
+    ],
+}
+
+
+async def turn(page: Page, spec: str, prompt: str, typing_ms: int) -> tuple[float, float]:
+    """Pick the model, type, send; return when the answer was sent and when it finished (monotonic)."""
+    await page.select_option("#model", spec)
+    await page.wait_for_timeout(900)  # the frog jumps to the new provider
+    await page.locator("#prompt").press_sequentially(prompt, delay=typing_ms)
+    await page.click("#send")
+    sent = time.monotonic()
+    await page.wait_for_function(
+        "() => { const b = document.getElementById('send'); return !b.disabled && b.textContent === 'Send'; }",
+        timeout=180_000,
+    )
+    return sent, time.monotonic()
+
+
+async def record(url: str, mode: str, workdir: Path) -> tuple[Path, list[tuple[float, float, float]]]:
+    """Run the scene; return the raw video and its segments as (start, end, speed) in video seconds."""
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel="chrome")
+        context = await browser.new_context(
+            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        )
+        page = await context.new_page()
+        t0 = time.monotonic()
+        await page.goto(url)
+        await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
+        await page.select_option("#mode", mode)
+        warm, *shown = SCENES[mode]
+        await turn(page, *warm, typing_ms=0)
+        segments, start = [], time.monotonic() - t0
+        for spec, prompt in shown:
+            sent, done = await turn(page, spec, prompt, typing_ms=28)
+            sent, done = sent - t0, done - t0
+            print(f"  {mode} {spec}: answered in {done - sent:.1f} s")
+            segments += [(start, sent, 1.0), (sent, done, max(1.0, (done - sent) / WAIT_SECONDS))]
+            await page.wait_for_timeout(HOLD_SECONDS * 1000)
+            start = done
+        segments.append((start, time.monotonic() - t0, 1.0))
+        await context.close()
+        video = Path(await page.video.path())
+        await browser.close()
+    return video, segments
+
+
+def to_gif(video: Path, segments: list[tuple[float, float, float]], out: Path) -> None:
+    n = len(segments)
+    split = f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n))  # one input copy per segment
+    parts = [
+        f"[s{i}]trim=start={a:.2f}:end={b:.2f},setpts=(PTS-STARTPTS)/{s:.3f}[v{i}]"
+        for i, (a, b, s) in enumerate(segments)
+    ]
+    concat = "".join(f"[v{i}]" for i in range(n))
+    graph = (
+        ";".join([split, *parts])
+        + f";{concat}concat=n={len(segments)}:v=1:a=0,fps={FPS},scale={GIF_WIDTH}:-2:flags=lanczos[o]"
+    )
+    mp4 = out.with_suffix(".mp4")
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", graph, "-map", "[o]",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(mp4)],
+        check=True,
+    )  # fmt: skip
+    with tempfile.TemporaryDirectory() as frames:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(mp4), f"{frames}/f%04d.png"], check=True)
+        pngs = sorted(Path(frames).glob("f*.png"))
+        subprocess.run(
+            ["gifski", "--fps", str(FPS), "--quality", "90", "-o", str(out), *map(str, pngs)], check=True
+        )
+    subprocess.run(["gifsicle", "-O3", "--batch", str(out)], check=True)
+
+
+async def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://127.0.0.1:8080")
+    parser.add_argument("--out", default="images/demo")
+    parser.add_argument("--modes", default="toolbox,builder,sdk")
+    args = parser.parse_args()
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for mode in args.modes.split(","):
+        with tempfile.TemporaryDirectory() as work:
+            video, segments = await record(args.url, mode, Path(work))
+            gif = out_dir / f"demo-{mode}.gif"
+            to_gif(video, segments, gif)
+        print(f"{gif}: {gif.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

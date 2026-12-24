@@ -1,16 +1,18 @@
 """Build the agent for a mode, a model and a session.
 
-Three modes, one pack (instructions, tools, skills):
+Three modes, one pack (instructions, tools, skills, MCP servers):
 
-``toolbox``  harness + the pack's ``@tool`` functions. No skills, no built-in tools.
-``builder``  harness + the pack's skills. Built-ins: ``read`` (skills load their references with
-             it) and ``programmatic_tool_caller`` (arithmetic in a sandbox). No ``shell``: see
-             "Why Builder has no shell" in docs/ARCHITECTURE.md.
-``sdk``      a bare ``strands.Agent`` with the pack's tools: the same model without the harness,
-             so the difference is visible.
+``toolbox``  harness + the pack's ``@tool`` functions + the pack's MCP servers. No skills.
+``builder``  harness + the pack's skills + the pack's MCP servers. Built-in tools depend on where the
+             process runs: inside Strands Box (``AGENT_SANDBOX=box``) it gets ``read``, ``write``,
+             ``edit`` and ``shell``, confined by the Box policy; anywhere else only
+             ``programmatic_tool_caller`` (a Monty sandbox with no filesystem or network), because the
+             harness file and shell tools act on the host. See docs/ARCHITECTURE.md, "Running code".
+``sdk``      a bare ``strands.Agent`` with the pack's tools and MCP servers: the same model without the
+             harness, so the difference is visible.
 
-Adding capability needs no code here: drop a ``.py`` with ``@tool`` functions in ``tools/`` or a
-folder with a ``SKILL.md`` in ``skills/``.
+Adding capability needs no code here: a ``.py`` with ``@tool`` functions in ``tools/``, a folder with
+a ``SKILL.md`` in ``skills/``, or a server in ``mcp.json`` (standard ``mcpServers`` format).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from pathlib import Path
 
 from strands import Agent
 from strands.tools.loader import load_tools_from_file_path
+from strands.tools.mcp import MCPClient
 from strands.vended_plugins.context_injector import ContextInjector
 from strands_harness import create_harness
 
@@ -32,11 +35,11 @@ _PACKS = Path(__file__).resolve().parents[1] / "packs"
 
 
 def pack_dir() -> Path:
-    """The pack in use: ``AGENT_PACK_DIR`` (any folder) or ``packs/$AGENT_PACK`` (default travel)."""
+    """The pack in use: ``AGENT_PACK_DIR`` (any folder) or ``packs/$AGENT_PACK`` (default coding)."""
     custom = os.environ.get("AGENT_PACK_DIR")
     # resolve(): the skill <location> shown to the model is built from this path and the harness `read`
     # tool rejects relative paths. The default (_PACKS) is already absolute.
-    return Path(custom).resolve() if custom else _PACKS / os.environ.get("AGENT_PACK", "travel")
+    return Path(custom).resolve() if custom else _PACKS / os.environ.get("AGENT_PACK", "coding")
 
 
 def _pack_tools(pack: Path) -> list:
@@ -66,8 +69,21 @@ def _pack_tools(pack: Path) -> list:
     return tools
 
 
+def _mcp_config(pack: Path) -> str | None:
+    """The pack's ``mcp.json``, unless ``AGENT_MCP=off`` (no egress, or offline tests)."""
+    config = pack / "mcp.json"
+    return str(config) if config.is_file() and os.environ.get("AGENT_MCP", "on") != "off" else None
+
+
+def _builder_tools() -> list[str]:
+    """Harness built-ins for builder mode. File and shell tools only when Strands Box confines the process."""
+    if os.environ.get("AGENT_SANDBOX") == "box":
+        return ["read", "write", "edit", "shell", "programmatic_tool_caller"]
+    return ["programmatic_tool_caller"]
+
+
 # The harness's default "environment" plugin puts the working directory and the AGENTS.md of the
-# process into the first user message (see create_harness, builtin_plugins). A travel agent needs
+# process into the first user message (see create_harness, builtin_plugins). The agent needs
 # only the date, which ContextInjector adds to the latest user message (docs: Context Injector).
 def _today() -> ContextInjector:
     return ContextInjector(lambda context: f"<date>{date.today().isoformat()}</date>", name="today")
@@ -85,6 +101,7 @@ def build_agent(mode: str, model_spec: str, session_id: str | None) -> Agent:
             "(instructions.md, tools/, skills/)"
         )
     instructions = (pack / "instructions.md").read_text()
+    mcp = _mcp_config(pack)
     common = {
         "model": model,
         "session": session_manager(session_id) if session_id else None,
@@ -99,6 +116,7 @@ def build_agent(mode: str, model_spec: str, session_id: str | None) -> Agent:
             **harness,
             instructions=instructions,
             tools=_pack_tools(pack),
+            mcp_servers=mcp,
             builtin_tools=[],
             skills=False,
             memory=memory_option(),
@@ -108,13 +126,16 @@ def build_agent(mode: str, model_spec: str, session_id: str | None) -> Agent:
             **common,
             **harness,
             instructions=instructions,
-            builtin_tools=["read", "programmatic_tool_caller"],
+            mcp_servers=mcp,
+            builtin_tools=_builder_tools(),
             skills=str(pack / "skills"),
             memory=memory_option(),
         )
+    # Same loader and options create_harness uses for mcp_servers, so the three modes see the same tools.
+    servers = MCPClient.load_servers(mcp, continue_on_error=True, prefix_with_server_name=True) if mcp else []
     return Agent(
         model=model,
-        tools=_pack_tools(pack),
+        tools=[*_pack_tools(pack), *servers],
         system_prompt=instructions,
         session_manager=common["session"],
         callback_handler=None,

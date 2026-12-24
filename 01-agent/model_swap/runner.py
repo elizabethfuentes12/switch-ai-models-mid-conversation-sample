@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_RESULT_CHARS = 2000
+_LAST_MODEL_KEY = "last_model_spec"
 
 
 def _max_prompt_chars() -> int:
@@ -77,11 +78,16 @@ def get_agent(session_id: str, mode: str, model_spec: str) -> tuple[Agent, str |
     """
     entry = _CACHE.get(session_id)
     if entry is None:
-        entry = _Entry(mode, model_spec, build_agent(mode, model_spec, session_id))
+        agent = build_agent(mode, model_spec, session_id)
+        # The last model is saved with the session (agent.state), so a new process (cold start, another
+        # runtime session) still knows which model answered the previous turn.
+        last = agent.state.get(_LAST_MODEL_KEY)
+        agent.state.set(_LAST_MODEL_KEY, model_spec)
+        entry = _Entry(mode, model_spec, agent)
         _CACHE[session_id] = entry
         while len(_CACHE) > _max_cached_sessions():
             _CACHE.popitem(last=False)
-        return entry.agent, None
+        return agent, (last if last and last != model_spec else None)
     _CACHE.move_to_end(session_id)
     if entry.mode != mode:
         raise ModeMismatch(f"session runs in mode {entry.mode!r}; use a new session id for {mode!r}")
@@ -89,6 +95,7 @@ def get_agent(session_id: str, mode: str, model_spec: str) -> tuple[Agent, str |
     if entry.spec != model_spec:
         entry.agent.model = build_model(model_spec)  # build first: a failure leaves the old model
         previous, entry.spec = entry.spec, model_spec
+        entry.agent.state.set(_LAST_MODEL_KEY, model_spec)
     return entry.agent, previous
 
 

@@ -24,7 +24,8 @@ change-model-same-context-sample/
 │
 ├── 01-agent/              PLAN 1: the agent, shared by every other plan
 │   ├── model_swap/        registry, secrets, state, runner, agent builder (Python package)
-│   ├── packs/travel/      instructions.md, tools/ (Toolbox), skills/ (Builder); not part of the wheel
+│   ├── packs/coding/      default: instructions.md, tools/, skills/, mcp.json; not part of the wheel
+│   ├── packs/travel/      second example pack (no mcp.json)
 │   └── tests/
 │
 ├── 02-web/                PLAN 2: static UI (index.html, app.js, style.css), no build step
@@ -98,23 +99,39 @@ behavior.
 
 | Mode | Built with | Why it exists |
 |---|---|---|
-| **Toolbox** | harness + your `@tool` functions, no skills, `builtin_tools=[]`; the harness still adds `retrieve_context` and `manage_background_task` (and `search_memory` when a memory store is set) | "I have ready capabilities" |
-| **Builder** | harness + a skills directory; built-ins `read` and `programmatic_tool_caller` only | "I have domain knowledge to teach"; skills are instructions plus references loaded on demand, so the agent stays small until it needs them |
-| **SDK Agent** | bare `strands.Agent` with the same tools: no harness tools, no date block | contrast: the same model and question without the harness shows what the harness adds ([SDK-only skills example](https://strandsagents.com/docs/user-guide/harness/configure/skills/)) |
+| **Toolbox** | harness + the pack's `@tool` functions + the pack's MCP servers, no skills, `builtin_tools=[]`; the harness still adds `retrieve_context` and `manage_background_task` (and `search_memory` when a memory store is set) | "I have ready capabilities" |
+| **Builder** | harness + the pack's skills + MCP servers; built-ins `programmatic_tool_caller` only, or `read`, `write`, `edit`, `shell` too when the process runs inside Strands Box | "I have domain knowledge to teach"; skills load on demand, so the agent stays small until it needs them |
+| **SDK Agent** | bare `strands.Agent` with the same tools and MCP servers: no harness tools, no date block | contrast: the same model and question without the harness shows what the harness adds |
 
 The names Toolbox and Builder are UI labels for the two extension axes the harness documents
-(`tools=` and `skills=`); they are not harness class names.
+(`tools=` and `skills=`); they are not harness class names. MCP servers come from the pack's
+`mcp.json` in the standard `mcpServers` format: `create_harness(mcp_servers=...)` in the harness
+modes and `MCPClient.load_servers(...)` with the same options in SDK mode
+([MCP servers](https://strandsagents.com/docs/user-guide/harness/configure/mcp-servers/)). The
+default coding pack connects three remote, read-only servers that need no credential: AWS
+Knowledge, DeepWiki and Context7. `AGENT_MCP=off` disables them (no egress, offline tests).
 
-### Why Builder has no `shell`
+### Running code
 
-Skills may bundle scripts, and the agent would run them with `shell`. The harness shell runs on
-the host. A public demo would let any user run commands next to the server's credentials. The
-documented mitigations are an approval gate (`interventions="ask"`), a deterministic
-[Cedar](https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/)
-policy (default-deny, fail-closed), or an OS sandbox such as
-[Strands Box](https://strandsagents.com/docs/user-guide/box/how-box-works/). Builder ships with
-none of that surface: skills are instructions, references and templates read with `read`. A user
-who wants script-running skills enables `shell` and picks one of those three controls.
+A coding assistant is most useful when it runs what it writes, but the harness file and shell
+tools act on the machine the agent runs on: `read` reaches any path except traversal
+(`/proc/self/environ` holds the temporary AWS credentials of a Lambda function or a Fargate task),
+`write` and `edit` change server files, `shell` runs commands next to the provider keys. So the
+agent gets them only where an operating-system sandbox confines the whole process:
+[Strands Box](https://github.com/strands-agents/box), open source, with Dogwood policies on every
+file path, command, request and MCP call. The deployment says it runs in Box with
+`AGENT_SANDBOX=box`; nothing else turns those tools on.
+
+| Where | How code runs | State |
+|---|---|---|
+| Any target, no Box | `programmatic_tool_caller`: Python in a [Monty](https://github.com/pydantic/monty) sandbox with no filesystem, network or process access ([docs](https://strandsagents.com/docs/user-guide/harness/tools/programmatic-tool-calling/)); the pack tool `check_python_syntax` parses without executing | verified: Claude ran the fixed function and reported its result |
+| Laptop (macOS) | the server inside Strands Box (`box.toml` + `policy.dw`), `AGENT_SANDBOX=box` | to verify |
+| AgentCore Runtime | Strands Box inside the per-session microVM ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/), [sample](https://github.com/strands-agents/box/tree/main/examples/cloud-deployments/agentcore-runtime)) | being researched for CDK |
+| ECS Fargate (open source) | Strands Box on Linux ARM64 (preview) inside the task, if Fargate allows its kernel mechanisms; otherwise the documented Kubernetes path | being researched |
+| AWS Lambda | no documented Box path. Options: keep Monty-only execution; or a custom `PosixShellSandbox` over a cloud code-execution API such as AgentCore Code Interpreter, the pattern the [custom sandbox guide](https://strandsagents.com/docs/user-guide/sdk/sandbox/custom-sandbox/) describes; or send code-running users to the AgentCore version | Monty-only today |
+
+Skills are self-contained `SKILL.md` files, because the `skills` tool returns the body without
+`read`; references next to a skill are only reachable inside Box.
 
 ### Model switching
 
@@ -153,16 +170,15 @@ Detail, worked examples and evidence: [TOOLS-AND-SKILLS.md](./TOOLS-AND-SKILLS.m
 flowchart LR
     P[Pack folder] --> B[build_agent]
     B --> TB[Toolbox: pack tools + 2 harness tools]
-    B --> BU[Builder: read, programmatic_tool_caller, skills + 2 harness tools]
+    B --> BU[Builder: skills, programmatic_tool_caller + 2 harness tools;<br/>read, write, edit, shell only inside Strands Box]
     B --> SD[SDK Agent: pack tools only]
     BU -. available_skills block added on first invocation .-> SP[System prompt]
     BU -. skills tool returns the SKILL.md body .-> M[Model]
-    BU -. read tool returns references, absolute path .-> M
 ```
 
 | Question | Answer (each verified by a run) |
 |---|---|
-| How does a skill body reach the model? | The `skills` tool returns it. `read` is only for the files it points to. |
+| How does a skill body reach the model? | The `skills` tool returns it, so skills are self-contained `SKILL.md` files; `read` exists only inside Strands Box. |
 | When is `<available_skills>` in the system prompt? | After the first invocation, not after `build_agent`. |
 | Which tools does the harness always add? | `retrieve_context` and `manage_background_task`; `search_memory` when memory is on. |
 | How are pack tools loaded? | As objects with `load_tools_from_file_path`; files starting with `_` are private helpers; duplicate names fail at build. Path strings would mark tools dynamic and let duplicates replace each other silently. |
@@ -221,7 +237,8 @@ ends with an event).
 | `model_swap/telemetry.py` | starts Strands' OTLP export when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | the documented `StrandsTelemetry().setup_otlp_exporter()`; configuration stays in the standard `OTEL_*` variables |
 | `02-web/config.json` | API base URL, invocations path and public OIDC settings | the same static files serve every deployment without a rebuild; it holds no secret (public client, PKCE) |
 | `model_swap/models.json` | the allowlist data | data, not code, so a deployer edits a file instead of Python |
-| `packs/travel/` | `instructions.md`, `tools/travel.py`, `skills/` | the example domain; any folder with the same shape works (`AGENT_PACK_DIR`). Not in the wheel: deployments copy it |
+| `packs/coding/` | default pack: `instructions.md` (the personality), `tools/code.py` (`check_python_syntax`, parses without running), nine `skills/` (python, typescript, rust, code-review, write-tests, debug-error, security-review, explain-code, commit-message), `mcp.json` (AWS Knowledge, DeepWiki, Context7) | the domain people use most; any folder with the same shape works (`AGENT_PACK_DIR`). Not in the wheel: deployments copy it |
+| `packs/travel/` | the first example pack, kept as a second one | shows that a different domain is a different folder, nothing else |
 | `tests/show_agent.py` | opt-in script (not collected by pytest): prints the tool names, schema keys and system prompt of each mode, offline; live with one prompt it also prints the `<available_skills>` block, tool calls and usage | the documentation claims about what the model is given come from its output; it needs no dependency beyond the package |
 | `pyproject.toml` package data | declares `models.json` for `model_swap` | the wheel lacked it, so a non-editable install failed at the first registry call |
 | `builtin_plugins=[]` and `ContextInjector` (in `agent.py`) | replaces the harness `environment` plugin by the date only | that plugin sent the working directory and `AGENTS.md` of the server process to the model; a travel agent needs only the date ([Context Injector](https://strandsagents.com/docs/user-guide/sdk/plugins/context-injector/index.md)) |
