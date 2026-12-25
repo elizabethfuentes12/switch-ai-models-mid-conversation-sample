@@ -14,15 +14,32 @@ from pathlib import Path
 # The pack sits next to this file in the code zip; set before model_swap reads it.
 os.environ.setdefault("AGENT_PACK_DIR", str(Path(__file__).resolve().parent / "pack"))
 
-from bedrock_agentcore.runtime import BedrockAgentCoreApp  # noqa: E402
-from model_swap import api, secrets  # noqa: E402
+from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from model_swap import api, secrets
 
 secrets.install_log_redaction()
 app = BedrockAgentCoreApp()
 
 
+# BOX=on: turns run inside Strands Box (box_runner.py). Without it the agent runs in this process.
+BOX = os.environ.get("BOX", "off") == "on"
+# Development only: BOX_PROBE=on lets an authenticated caller read facts about the runtime.
+PROBE = os.environ.get("BOX_PROBE", "off") == "on"
+
+
 @app.entrypoint
 async def invoke(payload):
+    if BOX and isinstance(payload, dict) and payload.get("action", "turn") in ("turn", "agent"):
+        from box_runner import run
+
+        async for event in run(payload):
+            yield event
+        return
+    if PROBE and isinstance(payload, dict) and payload.get("action") == "box_probe":
+        from box_runner import probe
+
+        yield {"type": "probe", **probe()}
+        return
     async for event in api.handle(payload):
         yield event
 

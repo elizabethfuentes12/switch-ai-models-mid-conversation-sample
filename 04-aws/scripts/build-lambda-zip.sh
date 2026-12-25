@@ -44,7 +44,22 @@ PACK=$(.venv/bin/python -c "import sys; sys.path.insert(0, '01-agent'); from mod
 cp -R "$PACK" "$OUT/pack"
 echo "pack: $(basename "$PACK")"
 if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/handler.py"
-else cp 04-aws/03-agentcore/entrypoint.py "$OUT/entrypoint.py"; fi
+else cp 04-aws/03-agentcore/{entrypoint,box_runner,box_agent}.py "$OUT/"; fi
+
+# 2b. AgentCore only: Strands Box (release archive, checksum from the release's SHA256SUMS.txt), the
+#     main executable and its two helpers kept together, as the Linux requirements page asks.
+if [ "$TARGET" = agentcore ]; then
+  BOX_VERSION=v0.4.1
+  CACHE="04-aws/build/cache"; mkdir -p "$CACHE"
+  ARCHIVE="box-$BOX_VERSION-linux-arm64.tar.gz"
+  BASE="https://github.com/strands-agents/box/releases/download/$BOX_VERSION"
+  [ -f "$CACHE/$ARCHIVE" ] || curl -fsSL "$BASE/$ARCHIVE" -o "$CACHE/$ARCHIVE"
+  curl -fsSL "$BASE/SHA256SUMS.txt" -o "$CACHE/SHA256SUMS.txt"
+  (cd "$CACHE" && grep " $ARCHIVE\$" SHA256SUMS.txt | shasum -a 256 -c -) >&2
+  mkdir -p "$OUT/box-core" && tar -xzf "$CACHE/$ARCHIVE" -C "$OUT/box-core"
+  chmod 755 "$OUT"/box-core/*
+  echo "box: $BOX_VERSION"
+fi
 
 # 3. Lambda only: the AWS OpenTelemetry layer ships its own OpenTelemetry (a different version than
 #    uv.lock). Packages in /var/task shadow the layer's and break its distro at import, so the layer

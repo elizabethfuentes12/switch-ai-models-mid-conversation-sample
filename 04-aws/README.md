@@ -1,14 +1,15 @@
 # Plan 4: AWS
 
 Everything here is AWS services deployed with the AWS CDK (Python). No FastAPI, no Docker: the agent
-code is a zip. The agent is the one in [`../01-agent`](../01-agent). Region `us-east-1`, profile in
-`AWS_PROFILE`. Verified on 2026-12-24; evidence in [`../05-evals/runs`](../05-evals/runs).
+code is a zip. The agent is the one in [`../01-agent`](../01-agent) with its default pack, `coding`. Region
+`us-east-1`, profile in `AWS_PROFILE`. Verified with the coding pack on 2026-12-24; evidence in
+[`../05-evals/runs/2026-12-24-aws-coding.md`](../05-evals/runs/2026-12-24-aws-coding.md).
 
 | Stack | Folder | What it adds | Status |
 |-------|--------|--------------|--------|
 | `ModelSwapBase` | [`01-base`](./01-base) | Cognito (user pool, public PKCE web client, token client, hosted login), private S3 + CloudFront (OAC) for the UI, Secrets Manager secrets (provider keys, test user) | deployed, verified |
 | `ModelSwapLambda` | [`02-lambda`](./02-lambda) | REST API + Cognito authorizer, Lambda (Python 3.13, arm64, zip), DynamoDB sessions, ADOT traces | deployed, gate green |
-| `ModelSwapAgentCore` | [`03-agentcore`](./03-agentcore) | AgentCore Runtime (direct code deployment), JWT authorizer from the same Cognito, DynamoDB sessions | deployed, gate green |
+| `ModelSwapAgentCore` | [`03-agentcore`](./03-agentcore) | AgentCore Runtime (direct code deployment), JWT authorizer from the same Cognito, DynamoDB sessions; every turn runs inside [Strands Box](#strands-box-on-agentcore-runtime) | deployed, gate green |
 
 Why each service exists: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#5-aws-track).
 
@@ -36,7 +37,12 @@ bash 04-aws/scripts/deploy-ui.sh lambda                             # or: agentc
 
 The keys are read from your shell and written straight to Secrets Manager; they are not in CDK code,
 CloudFormation, the zip or the logs. The packages contain the pack that `model_swap.agent.pack_dir()`
-resolves (`AGENT_PACK_DIR`, else `packs/$AGENT_PACK`); set those variables before building to ship another pack.
+resolves (`AGENT_PACK_DIR`, else `packs/$AGENT_PACK`, default `coding`), copied whole with its `mcp.json`;
+set those variables before building to ship another pack. Package sizes with the coding pack: Lambda 124 MB
+unzipped / 41 MB zipped (limits 250 MB unzipped including the layer, 50 MB zipped for direct upload; CDK
+uploads through S3), AgentCore 251 MB unzipped with Box (limit 750 MB unzipped, 250 MB zipped).
+`build-lambda-zip.sh --agentcore` downloads Box v0.4.1 for Linux ARM64 and checks it against the release's
+`SHA256SUMS.txt`.
 
 **Publish the UI again** after editing `02-web/`: `bash 04-aws/scripts/deploy-ui.sh [lambda|agentcore]`
 (sync to S3, write `config.json` for the chosen target, invalidate CloudFront). The UI talks to one
@@ -59,12 +65,63 @@ python 01-agent/tests/live_swap.py --url $URL \
 04-aws/.venv/bin/python 04-aws/scripts/cold-start-check.py             # Lambda: history survives a new execution environment
 04-aws/.venv/bin/python 04-aws/scripts/agentcore-session-check.py      # AgentCore: history survives a new runtime session
 04-aws/.venv/bin/python 04-aws/scripts/check-logs.py --since-minutes 30 <log-group> ...   # credentials in logs: counts only
-python 04-aws/scripts/browser-check.py <dir>                           # real Chrome through Cognito sign-in (needs playwright)
+python 04-aws/scripts/browser-check.py <dir> [name] [toolbox|builder]  # real Chrome through Cognito sign-in (needs playwright)
 ```
 
 Sign in to the UI at the CloudFront URL (`UiUrl` output of `ModelSwapBase`) as `model-swap-test`; its
 password exists only in Secrets Manager (`create-test-user.py` applies it, `get-token.py` reads it).
 For a real user, add one in the Cognito console or with `admin-create-user`.
+
+## Strands Box on AgentCore Runtime
+
+The AgentCore runtime runs every `turn` and `agent` request inside [Strands Box](https://github.com/strands-agents/box)
+v0.4.1, with `AGENT_SANDBOX=box`, so builder mode gets the harness `shell`, `read`, `write` and `edit` tools.
+Followed: [Deploy to AgentCore Runtime](https://strandsagents.com/docs/user-guide/box/guides/deploy-to-agentcore-runtime/index.md),
+the [official sample](https://github.com/strands-agents/box/tree/main/examples/cloud-deployments/agentcore-runtime)
+(`runtime_app.py`, `sdk/run-demo.py`), and Box's `cloud-deployments.md`, `linux-requirements.md`, `config.md`,
+`egress.md` and `shell.md` (all read 2026-12-24).
+
+How it fits (`03-agentcore/`):
+
+- `entrypoint.py` (trusted, outside Box) is unchanged for `models`. With `BOX=on` it hands each request to
+  `box_runner.run`, which writes a `box.toml` and a `policy.dw` for that request and starts
+  `box-core/box run` with `box_agent.py` as the workload. `box_agent.py` calls `model_swap.api.handle` and prints
+  one `EVENT <json>` line per event; the runner streams them back as SSE. `BOX=off` runs the agent in the
+  runtime process as before.
+- The runtime already runs the code as uid 991, non-root, with user namespaces available, so Box starts with no
+  extra setting. Checked in the deployed runtime: aarch64, kernel 6.1 microVM, glibc 2.34, Python 3.13.
+  The sample pins Python 3.12 because it vendors its own dependencies; this package keeps Python 3.13.
+- **Credentials stay outside the box.** The workload's environment holds only Box placeholders. The gateway signs
+  Bedrock and DynamoDB requests with the runtime role (`aws://`), and puts the OpenAI and Anthropic keys (read
+  from Secrets Manager by the runtime) on requests to `api.openai.com` and `api.anthropic.com` (`env://`). A
+  process in the box that reads its own `/proc/self/environ` finds placeholders only.
+- **Policy** (`policy_text` in `box_runner.py`, default deny): connect and HTTP only to the two model APIs,
+  `bedrock-runtime` and `dynamodb` in the Region, and the three MCP hosts of `mcp.json`; Shell commands from a short
+  list (file and text commands, `python3`; no `curl`, no other host program); files only under the session's
+  workspace `/var/tmp/box-work/<session_id>`.
+- **Real Python.** `monty = false` plus a `[tool.python3]` that runs `/usr/bin/python3.13` with read on the
+  workspace and the standard library, and write on the workspace. Box's Monty cannot import a file the model just
+  wrote, so tests would not run under it.
+- **Traces.** The agent exports its spans to Box's own OTLP receiver; a `[telemetry.traces]` target of kind
+  `cloudwatch_traces` sends them, with every Box decision, to CloudWatch `aws/spans` (Transaction Search).
+
+Proven on 2026-12-24 (evidence file): builder wrote `stats.py` and `test_stats.py` and ran `python3 test_stats.py`
+(`PASSED`); `cat /proc/self/environ`, `head /var/task/entrypoint.py`, `curl` and a Python request to
+`example.com` were refused by Box (`default-deny`, `Tunnel connection failed: 403`).
+
+Limits to know:
+
+- Each request starts a new box and a new agent process, which adds about 7 s (Box start, imports, three MCP
+  handshakes). A `Say pong` turn took about 9.5 s end to end from the laptop.
+- The workspace lives on the microVM. Without the `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` header (the UI and
+  `live_swap.py` do not send it), the next request can land on another microVM and the files are gone; the
+  conversation survives because it is in DynamoDB.
+- `python3` has direct read-write access to the workspace with no per-file decision (Box docs, `monty`), so the Shell
+  gets the same reach there, delete and move included.
+- Not checked yet: cancellation, timeout and forced-termination cleanup (`cloud-deployments.md`, "Check the
+  deployment", items 4 to 6). The runner kills `box run` after 280 s.
+- `BOX_PROBE=on` (off in the stack) adds a `box_probe` action and a `debug` field that return runtime facts and the
+  Box decisions to the caller. Development only.
 
 ## Destroy
 
@@ -80,7 +137,9 @@ keep it from being deleted while the other two exist.
 Everything is pay per use. Idle: about $0.03 per day (two Secrets Manager secrets, DynamoDB point-in-time
 recovery, log storage). A turn costs the model price shown in the UI plus fractions of a cent of Lambda,
 API Gateway or AgentCore time. CloudFront, Cognito (one user), S3 and DynamoDB on demand stay inside free tiers
-at this volume. These are estimates from the list prices, not a bill.
+at this volume. These are estimates from the list prices, not a bill. Box adds no idle cost; it adds about 7 s of
+AgentCore microVM time to each request, and spans and decisions in CloudWatch `aws/spans` (Transaction Search
+pricing). The full three-mode gate (12 turns) cost $0.034808 in model tokens on AgentCore and $0.034927 on Lambda.
 
 ## Decisions and the pages they come from (all read 2026-12-24)
 
@@ -102,9 +161,14 @@ at this volume. These are estimates from the list prices, not a bill.
   microVM. `live_swap.py` and the UI do not send it, so every request may land on a new microVM; the conversation
   still continues because it lives in DynamoDB under the body's `session_id`. Sending a stable runtime session id
   would also keep the in-process agent warm.
-- **The last model is saved with the session.** Without it a new process cannot tell that the model changed, and
-  `model_switched` is missing after a cold start. The proposal is in [`core-patch-last-model.diff`](./core-patch-last-model.diff)
-  (a change to `01-agent/model_swap/runner.py`); the deployed stacks were built with it.
+- **The last model is saved with the session** (`agent.state`, in `01-agent/model_swap/runner.py`). Without it a new
+  process cannot tell that the model changed, and `model_switched` is missing after a cold start.
+- **Lambda and the 29 s API Gateway timeout.** With the coding pack the model sees 13 tools, 10 of them from the MCP
+  servers, and a turn that calls DeepWiki and Context7 often takes longer than 29 s. In a run of 18 MCP-heavy turns,
+  5 returned `504` at 29.3 s (all on the DeepWiki + Context7 prompt); the slowest successful turn took 28.5 s.
+  The Lambda keeps running to its 60 s timeout and saves the turn, but the caller gets no answer. AgentCore
+  answered the same 18 turns, slowest 36.2 s. Options: raise the integration timeout (Regional REST API, quota
+  request), or send such turns to the AgentCore target.
 - **OpenTelemetry versions.** The Lambda zip ships no `opentelemetry*` package: the layer's copy is used, because a
   second copy in `/var/task` breaks the distro. The AgentCore zip resolves OpenTelemetry (and `protobuf`, `pyyaml`)
   together with `aws-opentelemetry-distro==0.24.0`, not from `uv.lock`.

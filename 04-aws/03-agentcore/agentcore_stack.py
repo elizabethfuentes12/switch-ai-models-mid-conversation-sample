@@ -81,6 +81,9 @@ class AgentCoreStack(Stack):
                 "PROVIDER_KEYS_SECRET": keys.secret_arn,
                 "BEDROCK_ENABLED": "true",
                 "AWS_REGION": self.region,
+                # Turns run inside Strands Box (box_runner.py); "off" runs the agent in the runtime process.
+                "BOX": "on",
+                "BOX_PROBE": "off",
                 "OTEL_SERVICE_NAME": "model-swap-agentcore",
                 "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT": "true",
                 # botocore spans carry the role's temporary access key id (aws.auth.account.access_key).
