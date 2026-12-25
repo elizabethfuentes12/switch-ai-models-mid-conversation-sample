@@ -110,4 +110,5 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
 - H1 resolved: CloudFront in front of the AgentCore Runtime endpoint is not documented, so the UI
   calls the runtime URL directly with the Cognito token (AgentCore answers CORS preflight with `*`;
   the token is still required).
-- Redeploy phases 4 and 5 with the coding pack; Strands Box on AgentCore Runtime for builder `shell`.
+- Phases 4 and 5 redeployed with the coding pack and Strands Box on AgentCore (2026-12-24). Open: Lambda
+  29 s API Gateway timeout on turns that call several MCP servers.

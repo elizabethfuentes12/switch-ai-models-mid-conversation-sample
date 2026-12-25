@@ -139,6 +139,10 @@ async function* invoke(payload) {
     if (!token) throw new HttpError(401, "Sign in first");
     headers.Authorization = "Bearer " + token;
   }
+  // AgentCore routes a request to the microVM of its runtime session id (at least 33 characters), so the
+  // conversation keeps the same workspace files; the other targets ignore the header.
+  if (app.cfg.apiBase.includes("bedrock-agentcore") && payload.session_id)
+    headers["X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"] = payload.session_id.padEnd(33, "0");
   const res = await fetch(app.cfg.apiBase.replace(/\/+$/, "") + app.cfg.invocationsPath, {
     method: "POST", headers, body: JSON.stringify(payload),
   });

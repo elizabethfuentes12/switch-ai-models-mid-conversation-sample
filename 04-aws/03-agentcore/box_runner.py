@@ -25,6 +25,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from model_swap.agent import pack_dir
+
 APP = Path(__file__).resolve().parent
 BOX = APP / "box-core" / "box"
 WORK_ROOT = Path("/var/tmp/box-work")
@@ -34,7 +36,20 @@ TIMEOUT_SECONDS = 280
 
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 AWS_HOSTS = [f"bedrock-runtime.{REGION}.amazonaws.com", f"dynamodb.{REGION}.amazonaws.com"]
-MCP_HOSTS = ["knowledge-mcp.global.api.aws", "mcp.deepwiki.com", "mcp.context7.com"]
+
+
+def mcp_hosts() -> list[str]:
+    """Hosts of the pack's remote MCP servers, read from its mcp.json: a server added to the pack is
+    reachable from the box with no code change here."""
+    from urllib.parse import urlparse
+
+    from model_swap.agent import _mcp_config
+
+    config = _mcp_config(pack_dir())
+    servers = json.loads(Path(config).read_text()).get("mcpServers", {}) if config else {}
+    return sorted({urlparse(s["url"]).hostname for s in servers.values() if s.get("url")})
+
+
 # Commands the model's `shell` tool may run: files and text inside the workspace, and python3. No curl, no
 # other host program. `python3` has direct read-write access to the workspace (Box makes no per-file
 # decision for a tool's own grants), so the Shell gets the same reach there, delete and move included.
@@ -191,7 +206,7 @@ def box_config(root: Path, workspace: Path, scratch: list[Path], routes: list[st
 def egress_routes(keys: dict[str, str]) -> tuple[list[str], list[str]]:
     """The ``[egress.*]`` tables and the hosts they open, for the keys that exist."""
     routes = ["[egress.aws]", f"destinations = {_toml(AWS_HOSTS)}", 'secret.ref = "aws://"']
-    hosts = [*AWS_HOSTS, *MCP_HOSTS]
+    hosts = [*AWS_HOSTS, *mcp_hosts()]
     if "OPENAI_API_KEY" in keys:
         routes += [
             "[egress.openai]",

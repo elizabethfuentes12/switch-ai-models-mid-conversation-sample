@@ -71,8 +71,12 @@ def _http(url: str):
 
     async def send(session: str, prompt: str, mode: str, spec: str) -> list[dict]:
         body = {"session_id": session, "prompt": prompt, "mode": mode, "model": spec}
+        if "bedrock-agentcore" in url:  # same runtime session, same microVM workspace (see 02-web/app.js)
+            body_headers = {**headers, "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session.ljust(33, "0")}
+        else:
+            body_headers = headers
         async with httpx.AsyncClient(timeout=300) as client:
-            response = await client.post(f"{url.rstrip('/')}/invocations", json=body, headers=headers)
+            response = await client.post(f"{url.rstrip('/')}/invocations", json=body, headers=body_headers)
         response.raise_for_status()
         if response.headers.get("content-type", "").startswith("text/event-stream"):
             return [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]

@@ -138,6 +138,16 @@ Numbered folders in reading and deploy order; full tree and the reason for each 
   the documented alternative is EKS on EC2.
 - All work is on `main`; no worktrees or folders outside the repository. Local tooling (Playwright
   venv, Jaeger binary, logs, frames) lives in `.scratch/` (gitignored).
-- AWS stacks redeployed with the coding pack: `live_swap.py --url` green on Lambda and AgentCore (logs in
-  `.scratch/logs`, final report pending). Strands Box on AgentCore in progress.
-- Not verified yet: Strands Box on any target. See `PLAN.md`.
+- AWS stacks redeployed with the coding pack on 2026-12-24 (`05-evals/runs/2026-12-24-aws-coding.md`):
+  401 without a token, `live_swap.py --url` green on both, cold start and new session keep the history,
+  0 key hits in 120,709 log events. AgentCore runs every turn inside Strands Box v0.4.1
+  (`AGENT_SANDBOX=box`, `04-aws/03-agentcore/box_runner.py`): builder wrote a Python test and ran it with
+  `shell` (PASSED); Box denied `/proc/self/environ`, `curl`, an unlisted host and the app folder. The
+  provider keys stay outside the box (egress routes add them). Box allows the MCP hosts listed in the
+  pack's `mcp.json`. Box adds about 7 s per AgentCore request.
+- Open: Lambda returns 504 at API Gateway's 29 s limit on some turns that call several MCP servers
+  (5 of 9 DeepWiki/Context7 turns); AgentCore answers them (slowest 36 s). Fix options: a Service Quotas
+  increase of the REST API integration timeout, or send those turns to AgentCore.
+- The UI and `live_swap.py` send `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` (session id padded to
+  33 characters) to AgentCore so a conversation keeps its microVM and workspace.
+- Not verified yet: Strands Box locally on macOS. See `PLAN.md`.
