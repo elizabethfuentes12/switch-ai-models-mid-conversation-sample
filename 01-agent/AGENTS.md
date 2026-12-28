@@ -22,7 +22,7 @@ flowchart LR
 - `model_swap/runner.py`: `run_turn`, limits, redaction, wire events. `api.py` is the contract in `docs/API.md`.
 - `packs/<name>/`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`, optional `mcp.json`.
   Default pack `coding`; `travel` is the second pack and the test fixture.
-- `tests/`: offline unit tests; `live_swap.py` and `live_core.py` call real providers; `show_agent.py` is offline.
+- `tests/`: offline unit tests; `live_swap.py` and `live_core.py` call real providers; `show_agent.py` is offline; `mode_tokens.py` measures tokens per mode with real models.
 
 ## Commands
 
@@ -33,6 +33,7 @@ uv sync --extra dev --extra aws --extra server
 .venv/bin/pytest                                  # must pass; FakeModel, no network
 ruff check --fix 01-agent && ruff format 01-agent # must be clean
 .venv/bin/python 01-agent/tests/show_agent.py     # what the model receives per mode
+.venv/bin/python 01-agent/tests/mode_tokens.py    # real: input/output tokens per mode (costs cents)
 # live check (costs money, needs keys, AWS_PROFILE and BEDROCK_ENABLED handled by the script):
 AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0

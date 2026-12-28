@@ -27,7 +27,7 @@ flowchart LR
 - `server/app.py`: only calls `model_swap.api.handle`. Owner is `local` on a laptop; in a MicroVM `AGENT_OWNER=""` and the `run` hook sets it once (turns get 503 until then).
 - `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process).
 - `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put).
-- `04-opentofu-microvm/`: `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
+- `04-opentofu-microvm/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
 
 ## Commands
 

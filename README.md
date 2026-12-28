@@ -20,13 +20,33 @@ This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. 
 
 ## What are the three modes?
 
-The same agent runs in three modes, so you can compare what the harness adds. Each GIF is one real conversation in the web UI: a project is under way, then two more turns go to two other models, and each answer builds on what an earlier model said or did. The divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model. Waiting for a model is sped up; typing and finished answers play at normal speed.
+Each mode is a different agent, built from the same pack (instructions, tools, skills and MCP, Model Context Protocol, servers). You pick the mode when a conversation starts; the model can change on every turn inside it.
 
-| Mode | What the model gets | Use it to see |
-|---|---|---|
-| Toolbox | The Strands Agents harness with the pack's `@tool` functions and MCP (Model Context Protocol) servers | Tool calls that a later model can read back |
-| Builder | The harness with the pack's skills (`SKILL.md` files) and MCP servers; file and shell tools only inside Strands Box, a sandbox with a policy for files, shell and network | The agent picking a skill for the task |
-| SDK | A bare `strands.Agent` with the same tools and no harness | What the harness adds, with the same models |
+- **Toolbox agent.** A Strands Agents harness agent with a fixed set of tools: the pack's `@tool` functions (in the coding pack, `check_python_syntax`) and the pack's MCP servers. It has no skills and no way to write or run code, so the model can only call the tools it was given. It cannot add a tool. Use it when you know ahead of time what the agent may do.
+- **Builder agent.** A harness agent without the pack's tools. It gets the pack's skills (`SKILL.md` files it loads when a task needs one) and makes what it needs as code. It writes Python that runs in an isolated interpreter with no files, network or environment (`programmatic_tool_caller`), to compute or to chain the MCP tools in one step. Inside Strands Box, a sandbox with a policy for files, shell and network, it also writes files and runs them with `shell`, for example a test it wrote. Use it when the agent should solve the task by writing and running its own code.
+- **SDK agent.** A bare `strands.Agent`, without the harness, with the same fixed tools as the toolbox agent. It has no harness system prompt and none of the harness's own tools. Use it to see what the harness adds to the same tools and models.
+
+| | Toolbox | Builder | SDK |
+|---|---|---|---|
+| Built with | `create_harness`, `tools=` the pack's tools | `create_harness`, `skills=` the pack's skills | `strands.Agent` |
+| Tools | fixed: pack tools + MCP servers | MCP servers + code it writes; `read`, `write`, `edit`, `shell` only inside Strands Box | fixed: pack tools + MCP servers |
+| Skills | no | yes, loaded on demand | no |
+| Writes and runs code | no | yes | no |
+| Harness system prompt and built-in tools | yes | yes | no |
+
+### How many tokens does each mode use?
+
+Every request carries the system prompt and every tool definition, so the mode sets a fixed cost per model call. Measured on one fresh turn, median of three runs, coding pack with its MCP servers on ([2026-12-28 run](05-evals/runs/2026-12-28-mode-tokens.md)):
+
+| Mode | System prompt (characters) | Tool definitions | Input tokens, GPT-6 Luna | Input tokens, Claude Haiku 5.5 |
+|---|---|---|---|---|
+| SDK | 1,136 | 8 | 5,328 | 5,146 |
+| Toolbox | 2,803 | 10 | 7,100 | 6,785 |
+| Builder | 2,803 | 11 | 9,288 | 8,536 |
+
+The harness adds about 1,700 input tokens per call (its system prompt and two built-in tools), and builder about 2,000 more (the skill list and `programmatic_tool_caller`). Output tokens depend on the model and the question, not the mode. A builder task that writes and runs code makes more model calls, so its total grows with the task; that total was not measured. Bedrock Nova 2 Lite reported counts 4 to 12 times higher for the same requests, which is not explained yet, so it is left out of this table.
+
+Each GIF is one real conversation in the web UI: a project is under way, then two more turns go to two other models, and each answer builds on what an earlier model said or did. The divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model. Waiting for a model is sped up; typing and finished answers play at normal speed.
 
 ![The side panel of the web UI lists the tools and skills the model sees as the mode changes from toolbox to builder to SDK](./images/demo/demo-tour.gif)
 

@@ -33,11 +33,12 @@ uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8
 # real check: keys in the environment, Bedrock through AWS_PROFILE; skip a local Ollama with a closed port
 AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 .venv/bin/python 01-agent/tests/live_swap.py \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0
+AWS_PROFILE=<your-profile> BEDROCK_ENABLED=true OLLAMA_HOST=http://127.0.0.1:9 .venv/bin/python 01-agent/tests/mode_tokens.py  # tokens per mode, README table
 uv run python images/diagrams.py                   # rebuild every architecture.drawio + .png (needs draw.io desktop)
 .scratch/pw-venv/bin/python 02-web/demo/record_demo.py --modes toolbox,builder,sdk,tour   # README GIFs, server running
 ```
 
-Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md` (OpenTofu).
+Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md` (OpenTofu; the module's own steps in `03-open-source/04-opentofu-microvm/README.md`).
 
 ## Conventions
 

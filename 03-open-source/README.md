@@ -4,7 +4,7 @@ Open-weights inference and OpenAI, Anthropic and Amazon Bedrock models need one 
 
 ![Architecture of the MicroVM deployment: the browser loads the page from Amazon CloudFront and S3, signs in with Amazon Cognito (email code sent by Amazon SES), asks the broker Lambda behind an API Gateway HTTP API for its MicroVM, then talks through CloudFront `/mvm/*` to FastAPI, the Strands agent and Ollama inside that MicroVM, which calls OpenAI, Anthropic and Amazon Bedrock](images/architecture.png)
 
-This is the "open-source" track because every part of the app stack is open source (Strands Agents, FastAPI, Ollama, OpenTofu) and runs on [AWS Lambda MicroVMs](https://docs.aws.amazon.com/lambda/latest/dg/microvms-images.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Below, "MicroVM" means one AWS Lambda MicroVM. The same patterns carry over to other agent frameworks: a broker that maps a verified user id to one VM, port-scoped tokens, and a model server on loopback do not depend on Strands.
+This is the "open-source" track because every part of the app stack is open source: Strands Agents, FastAPI, Ollama, the Model Context Protocol (MCP) servers of the pack, OpenTelemetry and OpenTofu. The app stack is not tied to AWS. It runs in any container platform that can run an OCI image (see [Can it run on another container platform?](#can-it-run-on-another-container-platform)). This folder deploys it on [AWS Lambda MicroVMs](https://docs.aws.amazon.com/lambda/latest/dg/microvms-images.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), which give each user an isolated VM with the model kept in memory. Below, "MicroVM" means one AWS Lambda MicroVM.
 
 ## What is in this folder?
 
@@ -13,23 +13,31 @@ This is the "open-source" track because every part of the app stack is open sour
 | `server/app.py` | FastAPI adapter: `POST /invocations` (server-sent events, SSE) and `GET /ping`. Used inside the MicroVM and for the laptop run. |
 | `microvm/` | The MicroVM image: `Dockerfile`, `start.sh` (Ollama, then the agent), `main.py` (app on port 8080, lifecycle hooks on port 9000). |
 | `broker/handler.py` | The AWS Lambda function that finds or starts the caller's MicroVM and issues a token. |
-| `04-opentofu-microvm/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. |
+| `04-opentofu-microvm/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. Its own [README](04-opentofu-microvm/README.md) lists each file and the steps by hand. |
 | `scripts/` | `package.sh`, `deploy-microvm.sh`, `check-denials.sh`, `users.sh`. |
 
-## Why Lambda MicroVMs and not a Lambda container function?
+## Can it run on another container platform?
 
-Each user needs an isolated VM that holds a 2.5 GB model in memory, suspends when nobody uses it, and runs the agent next to Ollama.
+Yes. The app stack is portable, and only the hosting around it is specific to Lambda MicroVMs.
 
-| | Lambda container function | Lambda MicroVM (this folder) |
+| Piece | Portable | What it needs |
 |---|---|---|
-| Isolation | One execution environment per concurrent request | One MicroVM per user, reachable only with that user's token |
-| Ollama and the model | Reloaded on every cold start | Loaded once at image build; the snapshot keeps it in memory |
-| Memory | 10 GB maximum ([Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) | 8 GB baseline, 32 GB peak in this sample |
-| GPU | No | No (CPU only) |
-| Idle | Billed per use | Suspends after 15 idle minutes; resumes on the next request |
-| Streaming | The Strands Lambda guide uses a buffered answer | SSE from FastAPI |
+| `server/app.py` with the agent (`01-agent`) and the pack | yes, any container | Python 3.13, `uv sync --extra server`, `AGENT_PACK_DIR`, the provider keys as environment variables |
+| Ollama with `qwen3:4b` | yes, any container (the official `ollama/ollama` image) | enough memory for the model, `OLLAMA_NUM_CTX` 16384 on the agent side |
+| Sessions and memory (`SESSION_STORE=file`, `MEMORY_STORE=file`) | yes | a writable volume at `AGENT_STATE_DIR` |
+| `microvm/main.py` (lifecycle hooks on port 9000), the AL2023 MicroVM base image, `broker/`, `04-opentofu-microvm/` | no | Lambda MicroVMs, Cognito and the rest of this OpenTofu module |
 
-Sources: the [Lambda MicroVMs images guide](https://docs.aws.amazon.com/lambda/latest/dg/microvms-images.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), the [security guide](https://docs.aws.amazon.com/lambda/latest/dg/microvms-security.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and the [best practices](https://docs.aws.amazon.com/lambda/latest/dg/microvms-best-practices.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Strands Box (a sandbox that runs the agent under a policy for files, shell and network) does not run here; the AgentCore track in [`../04-aws`](../04-aws/) uses it.
+On another platform the agent container runs the same command as on a laptop, and Ollama runs as a second container or a sidecar:
+
+```bash
+uvicorn --app-dir server app:app --host 0.0.0.0 --port 8080
+# environment: AGENT_PACK_DIR=<pack folder>  OLLAMA_HOST=http://<ollama-host>:11434
+#              SESSION_STORE=file  MEMORY_STORE=file  AGENT_STATE_DIR=<volume>  OPENAI_API_KEY  ANTHROPIC_API_KEY
+```
+
+`server/app.py` has no sign-in of its own: every request belongs to the single user `local`. Before you expose it, put an authenticating proxy or gateway in front of it, and run one container per user if users must not share conversations. Here the broker, the per-user MicroVM and the port-scoped token do that job.
+
+Not verified: this repository has run the app stack only on a laptop and inside Lambda MicroVMs (the MicroVM image is an OCI image built from `microvm/Dockerfile`). No other container platform has been tested.
 
 ## What has been verified?
 

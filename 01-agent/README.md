@@ -69,6 +69,7 @@ The strategy, from `model_swap/registry.py`:
 ```python
 INVOCATION_KEY = "model_spec"
 
+
 class UserChoice:
     async def select(self, context: RoutingContext, **kwargs: Any) -> RoutingCandidate | None:
         if context.attempts:

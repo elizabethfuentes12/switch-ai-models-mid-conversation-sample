@@ -409,14 +409,6 @@ switch OpenAI, then Anthropic, then `ollama/qwen3:4b` inside one MicroVM keeps t
 connectors (Service Authorization Reference, `RunMicrovm` dependent actions; the MicroVMs guide's table does
 not list it). The email-code sign-in was applied and checked on 2026-12-28 ([evidence](../05-evals/runs/2026-12-28-microvm-signin-modes.md)); a browser sign-in with a received code is **not verified**.
 
-### Why MicroVMs and not a Lambda container?
-
-MicroVMs give each user an isolated machine that is paid per use and suspends when idle, with Ollama inside.
-A Lambda container function was not used because it caps at 10 GB of memory, has no GPU, reloads the model on
-every cold start, and would need response streaming, which the Strands Lambda guide does not do
-([Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). The MicroVM
-price was not measured; no per-day figure is claimed for it.
-
 ## 5. AWS track
 
 AWS CDK only, three Python CDK apps in `04-aws/`, region us-east-1. Commands, costs and every page
