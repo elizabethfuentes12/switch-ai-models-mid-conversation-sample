@@ -102,6 +102,21 @@ function kindBadge(kind) {
 
 function scrollDown() { const log = $("log"); log.scrollTop = log.scrollHeight; }
 
+// The model list loads only after sign-in (and, on MicroVMs, after the broker starts the user's MicroVM), so
+// the empty select says why it is empty instead of looking broken.
+function modelPlaceholder(text) {
+  const o = document.createElement("option"); o.textContent = text; o.disabled = true; o.selected = true;
+  $("model").replaceChildren(o);
+}
+
+function addSignInHint() {
+  const p = document.createElement("div"); p.className = "empty signin";
+  const t = document.createElement("p"); t.textContent = "Sign in to start. The models load after you sign in.";
+  const b = document.createElement("button"); b.type = "button"; b.textContent = "Sign in";
+  b.addEventListener("click", () => auth.login().catch((e) => setStatus(describeError(e), true)));
+  p.append(t, b); $("log").replaceChildren(p);
+}
+
 function addEmptyHint() {
   const p = document.createElement("p"); p.className = "empty";
   p.textContent = "Ask something, then pick another model in the list below and ask again. The new model answers from the same conversation.";
@@ -376,14 +391,18 @@ async function start() {
 
   if (auth.enabled && !auth.token()) {
     lock(); $("mode").disabled = false; $("auth-button").disabled = false;
-    if (!$("status").textContent) setStatus("Sign in to start.");
-    addEmptyHint(); renderTotals();
+    modelPlaceholder("Sign in to choose a model");
+    addSignInHint(); renderTotals(); // the hint says it; a sign-in error stays in the status line
     return;
   }
+  lock(); modelPlaceholder("Loading the models\u2026");
+  if (!$("status").textContent) setStatus("Loading the models\u2026");
   try {
     fillModels(await callOnce({ action: "models" }));
+    setBusy(false); setStatus("");
   } catch (err) {
-    setStatus("Could not load the model list: " + describeError(err), true);
+    modelPlaceholder("Models not loaded");
+    setStatus("Could not load the model list: " + describeError(err) + " Reload the page to try again.", true);
     lock(); $("auth-button").disabled = false; showAuth(); addEmptyHint();
     return;
   }

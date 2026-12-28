@@ -202,3 +202,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .bars .fill { display: block; height: 100%; background: var(--green-deep); border-radius: 3px; min-width: 2px; }
 .bars .val { white-space: nowrap; color: var(--text); }
 .bars.alt .fill { background: var(--blue); }
+
+/* Not signed in: the conversation area says so, with its own button. */
+.empty.signin { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.empty.signin p { margin: 0; }
