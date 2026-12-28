@@ -29,7 +29,7 @@ flowchart LR
 ## Key files
 
 - `server/app.py`: only calls `model_swap.api.handle`. Owner is `local` on a laptop; in a MicroVM `AGENT_OWNER=""` and the `run` hook sets it once (turns get 503 until then).
-- `gateway/`: the tools service, the agent's only source of tools. `config.yaml` for agentgateway v1.8.1: a `pack` stdio target (`pack_server.py`, FastMCP serving the pack's `@tool` objects as is) and the three remote MCP servers, the AWS Knowledge two-tool allow-list as an `mcpAuthorization` rule, loopback, admin UI off. `mcp.json`: the agent's entry on a laptop. `Dockerfile`, `start.sh`, `hooks.py`: the tools image (any platform; `hooks.py` only for the MicroVM build). `scripts/gateway.sh` runs it on a laptop.
+- `gateway/`: the tools service, the agent's only source of tools in a deployment (optional on a laptop). `config.yaml` for agentgateway v1.8.1: a `pack` stdio target (`pack_server.py`, FastMCP serving the pack's `@tool` objects as is) and the three remote MCP servers, the AWS Knowledge two-tool allow-list as an `mcpAuthorization` rule, loopback, admin UI off. `mcp.json`: the agent's entry on a laptop. `Dockerfile`, `start.sh`, `hooks.py`: the tools image (any platform; `hooks.py` only for the MicroVM build). `scripts/gateway.sh` runs it on a laptop.
 - `opentofu/tools.tf`: the tools image, its role (logs only), and the extra permissions of the execution role (`#tools` item, tokens for the tools image) and the broker (run, get, terminate the tools MicroVM).
 - `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process; the tools MicroVM token loop), `mcp.json` (the tools MicroVM entry with `X-aws-proxy-auth` and `X-aws-proxy-port: 3000`).
 - `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put). Keeps the shared tools MicroVM under `#tools`. Replaces a MicroVM on an older image version (`IMAGE_VERSION`, `TOOLS_IMAGE_VERSION` from the stacks' `LatestVersion`).
@@ -42,7 +42,7 @@ flowchart LR
 AWS_PROFILE=<your-profile> EMAIL_SENDER=<you@example.com> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... [PACK=coding] 03-open-source/scripts/deploy-microvm.sh
 AWS_PROFILE=<your-profile> 03-open-source/scripts/state-bucket.sh    # once per account: S3 state bucket + opentofu/backend.hcl
 03-open-source/scripts/package.sh                                   # zips only; tofu reads .build/ even for destroy
-AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh  # 7 checks
+AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh  # 10 checks
 03-open-source/scripts/users.sh add|delete <email>                  # no password, emailed code
 03-open-source/scripts/users.sh test-token <name>                   # prints an access token; never paste it
 uv run --project 01-agent uvicorn --env-file .env --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
@@ -87,6 +87,6 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 
 ## State
 
-- Verified on 2026-12-28 with the current code: both images build, the ten checks of `check-denials.sh` (with the tools MicroVM: 403 without a token and with a user's token, the user's agent lists `tools_pack_check_python_syntax`), and a toolbox turn in a user MicroVM where GPT-6 Luna called `tools_pack_check_python_syntax` through the tools MicroVM and Claude Haiku then recalled it (4 messages kept). The earlier switch to `ollama/qwen3:4b` inside one MicroVM ran before the tools MicroVM.
+- Verified on 2026-12-28 with the current code: both images build, the ten checks of `check-denials.sh` (with the tools MicroVM: 403 without a token and with a user's token, the user's agent lists `tools_pack_check_python_syntax`), and a toolbox turn in a user MicroVM where GPT-6 Luna called `tools_pack_check_python_syntax` through the tools MicroVM and Claude Haiku then recalled it (4 messages kept).
 - Cognito: Essentials tier, `EMAIL_OTP` (and `PASSWORD` for scripted test users only), managed login v2, email through the verified SES sender, no MFA, admin-only users.
 - Not verified: browser sign-in with a received code by script, SES sandbox behavior for recipients, a scripted `live_swap.py --url` against a MicroVM endpoint, regions other than `us-east-1`, the cost of a suspended MicroVM.

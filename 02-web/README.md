@@ -118,7 +118,7 @@ AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda      # or: ag
 
 The script copies only the page files (`index.html`, `compare.html`, `client.js`, `app.js`, `compare.js`, `style.css`), writes `config.json` from the stack outputs, syncs them to the private Amazon S3 bucket and invalidates the Amazon CloudFront cache. The README and `demo/` stay unpublished. It points the page at one deployment at a time; run it again with the other target to switch. Step order and the rest of the AWS deploy: [04-aws/README.md](../04-aws/README.md).
 
-The MicroVM track uploads the same three files and the generated `config.json` with `tofu apply` (variable `publish_web`, default `true`). Commands: [03-open-source/README.md](../03-open-source/README.md).
+The MicroVM track uploads the same six page files and the generated `config.json` with `tofu apply` (variable `publish_web`, default `true`). Commands: [03-open-source/README.md](../03-open-source/README.md).
 
 AgentCore sessions: when `apiBase` contains `bedrock-agentcore`, the page sends `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` (the session id padded to 33 characters) so a conversation keeps the same AgentCore session and workspace files. Other targets do not receive the header.
 

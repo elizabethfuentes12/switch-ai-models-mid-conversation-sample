@@ -276,7 +276,7 @@ No variable is required except one provider credential or host.
 | Symptom | Resolution |
 |---|---|
 | `error`: `'<spec>' has no credential or host here` | Set the provider's key, set `BEDROCK_ENABLED=true` with Bedrock access, or pull the model on the Ollama server. `{"action": "models"}` shows `available` for each model |
-| `error`: `model '<spec>' is not in the allowlist` | Add it to `models.json` or to the file in `MODEL_ALLOWLIST_FILE`. Only `openai`, `anthropic`, `bedrock` and `ollama` have builders |
+| `error`: `model '<spec>' is not in the allowlist` | Add it to `models.json` or to the file in `MODEL_ALLOWLIST_FILE`. Builders: `openai`, `anthropic`, `bedrock`, `ollama` and `litellm` (any other LiteLLM provider) |
 | `ModelUnavailable: no allowlisted model has a usable credential or host` when the agent is built | No model is usable. Set at least one credential or host |
 | `error`: `session runs in mode '<mode>'; use a new session id` | A session keeps its mode. Send a new `session_id` |
 | `error`: `this session is already running a turn; wait for it to finish` | Wait for the running turn. One session runs one turn at a time |

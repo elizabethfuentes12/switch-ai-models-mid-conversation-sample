@@ -7,7 +7,7 @@ AWS CDK deploys it two other ways, each on its own: AWS Lambda behind Amazon API
 default pack makes it a coding assistant; other packs (tools, skills, MCP servers) make it another agent.
 `05-evals` holds Strands Evals SDK experiments for users, not run records. Each app
 folder has its own `README.md` and `images/architecture.png`; `01-agent`, `02-web`, `03-open-source` and `04-aws`
-have their own `AGENTS.md`. The owner's local work list is `.scratch/PLAN.md` (gitignored, not published); read it before changing scope when it exists.
+have their own `AGENTS.md`.
 
 ```mermaid
 flowchart LR
@@ -110,7 +110,7 @@ were run through LiteLLM. With the provider's API key:
 
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapGateway`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
   (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). Redeployed and checked on 2026-12-28:
-  401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the seven MicroVM denial checks and a switch to
+  401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the ten MicroVM checks and a switch to
   Ollama inside a MicroVM, both UIs serve the compare page. The AWS UI points at one option at a time (`deploy-ui.sh`).
 - Gateways checked on 2026-12-28: on Lambda and AgentCore every tool comes through `ModelSwapGateway` (`live_swap.py
   --url` green, `check_python_syntax` as a Lambda target, a builder `programmatic_tool_caller` call through it, 0

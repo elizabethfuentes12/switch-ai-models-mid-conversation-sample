@@ -1,7 +1,7 @@
 # AGENTS.md (01-agent)
 
 The agent core: one Strands harness agent per user and session that changes model on every turn
-(OpenAI, Anthropic, Amazon Bedrock, Ollama) and keeps the messages. Python 3.13, Strands Agents SDK.
+(OpenAI, Anthropic, Amazon Bedrock, Ollama, and other providers through LiteLLM) and keeps the messages. Python 3.13, Strands Agents SDK.
 Every deployment adapter (FastAPI, Lambda, AgentCore) calls this package through `api.handle`.
 
 ```mermaid
@@ -11,14 +11,14 @@ flowchart LR
   C --> D["Agent cache by (user_id, session_id)"]
   D --> E["agent.build_agent: harness or sdk agent"]
   E --> F["ModelRouter + UserChoice"]
-  F --> G["Candidates: openai, anthropic, bedrock, ollama"]
-  E --> H["Pack: instructions, tools, skills, mcp.json"]
+  F --> G["Candidates: openai, anthropic, bedrock, ollama, litellm"]
+  E --> H["Pack: instructions, tools, skills, mcp.json; or a gateway (AGENT_MCP_CONFIG)"]
   E --> I["Session store per user: memory, file, dynamodb"]
 ```
 
 ## Key files
 
-- `pyproject.toml`, `uv.lock`: the Python project of the whole repo (extras `server`, `aws`, `dev`, `evals`) and the ruff config; the venv is `01-agent/.venv`. Run tools from the repo root with `--project 01-agent` or `--config 01-agent/pyproject.toml`.
+- `pyproject.toml`, `uv.lock`: the Python project of the whole repo (extras `server`, `aws`, `dev`, `evals`, `litellm`) and the ruff config; the venv is `01-agent/.venv`. Run tools from the repo root with `--project 01-agent` or `--config 01-agent/pyproject.toml`.
 - `model_swap/registry.py`: allowlist (`models.json`), builders, `UserChoice`, `build_router()`.
 - `model_swap/runner.py`: `run_turn`, limits, redaction, wire events. `api.py` is the contract in `docs/API.md`.
 - `packs/<name>/`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`, optional `mcp.json`.
@@ -75,6 +75,5 @@ AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-age
 
 - `pytest` runs offline with a `FakeModel`.
 - `live_swap.py` has passed with OpenAI, Anthropic, Bedrock Nova, Bedrock gpt-oss-120b and Ollama in the three modes (recorded runs).
-- Memory and Ollama failure modes (`live_core.py`) ran before the `model_spec` fix and are not re-run on the current core.
 
-Not verified: Strands Box locally on macOS.
+Not verified: Strands Box locally on macOS; the memory and Ollama failure modes of `live_core.py` on the current core.

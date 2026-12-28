@@ -132,16 +132,15 @@ folder and sets `AGENT_PACK_DIR`.
 | Where | How the pack gets there | Status |
 |---|---|---|
 | Local Python | nothing; default `01-agent/packs/coding` | run |
-| Lambda zip | `build-lambda-zip.sh` copies `pack_dir()` to `pack/` in the zip; the stack sets `AGENT_PACK_DIR=/var/task/pack` | run: deployed and tested live on 2026-12-27 (checked on 2026-12-27) |
-| AgentCore Runtime | same script with `--agentcore`; `entrypoint.py` defaults `AGENT_PACK_DIR` to `pack/` next to it | run: same 2026-12-27 evidence |
-| Lambda MicroVM | copied into the MicroVM image (`03-open-source/microvm/Dockerfile`, `AGENT_PACK_DIR=/app/pack`) | image built and a switch inside one MicroVM run on 2026-12-27 (checked on 2026-12-27) |
+| Lambda zip | `build-lambda-zip.sh` copies `pack_dir()` to `pack/` in the zip; the stack sets `AGENT_PACK_DIR=/var/task/pack` | run |
+| AgentCore Runtime | same script with `--agentcore`; `entrypoint.py` defaults `AGENT_PACK_DIR` to `pack/` next to it | run |
+| Lambda MicroVM | copied into the MicroVM image (`03-open-source/microvm/Dockerfile`, `AGENT_PACK_DIR=/app/pack`) | run |
 
 Zip limits (read from the AWS pages, not re-measured for this build): Lambda direct upload 50 MB
 zipped and 250 MB unzipped including layers ([quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el));
 AgentCore direct code deployment 250 MB zipped and 750 MB unzipped
 ([common issues](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-common-issues.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)).
-The current build folders are 124 MB (Lambda) and 251 MB (AgentCore, with Box) unzipped on disk; the
-zipped size of the current build was not measured. To pick up a new tool or skill: start a new
+Current package sizes: [04-aws/README.md](../04-aws/README.md). To pick up a new tool or skill: start a new
 session id or restart locally, and rebuild and redeploy on AWS. There is no hot reload. The SDK offers
 `load_tools_from_directory`, which this repository does not use.
 
@@ -195,10 +194,8 @@ trigger words in `description`, because the model decides from it alone.
 
 ## What are the known limits?
 
-- **Skill use depends on the model.** In the three runs of 2026-12-27 with the coding pack in
-  builder mode, the first model loaded the skill in 2 of 3 runs; OpenAI called `programmatic_tool_caller`
-  instead in the other
-  (checked on 2026-12-27). Small sample, one prompt.
+- **Skill use depends on the model.** In three builder runs with the coding pack, the first model loaded the
+  skill in 2 of 3; OpenAI called `programmatic_tool_caller` instead in the other. Small sample, one prompt.
 - Skills trigger on `description`; a vague one is the usual cause of a skill that never loads.
 - Earlier trigger-rate tables on `gpt-4.1*` and `gpt-5.1` were removed: those models are not in the
   allowlist and no evidence file holds them.

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://agentgateway.dev/schema/config
-# agentgateway (Agentic AI Foundation project, Apache-2.0): the agent's only source of tools. One MCP endpoint
+# agentgateway (Agentic AI Foundation project, Apache-2.0): the agent's only source of tools in a deployment. One MCP endpoint
 # in front of the pack's @tool functions (pack_server.py, started over stdio) and its remote MCP servers.
 # Loopback here; the tools image (gateway/Dockerfile) changes only bindAddress. Admin UI off.
 # Add a tool: a @tool file in the pack's tools/. Add an MCP server: a target (README for the naming rule).
