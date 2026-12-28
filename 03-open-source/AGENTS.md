@@ -1,7 +1,8 @@
 # AGENTS.md (03-open-source)
 
-The agent of `01-agent` on AWS Lambda MicroVMs: one MicroVM per signed-in user (FastAPI, the agent and Ollama with
-`qwen3:4b`), started by a broker Lambda and built with OpenTofu. `server/app.py` is also the laptop server.
+The open-source stack: the agent of `01-agent` behind FastAPI next to Ollama (`qwen3:4b`), one container image
+that runs on any container platform. This folder deploys it on AWS Lambda MicroVMs (one per signed-in user, started
+by a broker Lambda) with OpenTofu. `server/app.py` is also the laptop server.
 Design, security table and troubleshooting are in `README.md`.
 
 ```mermaid
@@ -12,7 +13,8 @@ flowchart LR
   B -->|"POST /session, access token"| AG["API Gateway HTTP API (JWT)"]
   AG --> BR["Broker Lambda"]
   BR --> DB["DynamoDB: sub to MicroVM id"]
-  BR -->|"RunMicrovm, 30 min token for port 8080"| MV
+  BR -->|"RunMicrovm"| MV
+  BR -.->|"endpoint + 30-min token, port 8080"| B
   B -->|"POST /mvm/id/invocations, MicroVM token"| CF
   CF -->|"CloudFront Function picks the MicroVM host"| MV
   subgraph MV["MicroVM (hooks on port 9000, never in a token)"]
@@ -20,6 +22,8 @@ flowchart LR
     A -->|"loopback"| O["Ollama qwen3:4b"]
   end
   A --> P["OpenAI / Anthropic / Bedrock"]
+  A --> SM["Secrets Manager: provider keys"]
+  A --> D["session and memory files on the MicroVM disk"]
 ```
 
 ## Key files
@@ -43,12 +47,13 @@ uv run --project 01-agent uvicorn --env-file .env --app-dir 03-open-source/serve
 cd 03-open-source/opentofu && tofu fmt -check && tofu validate
 ```
 
-Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, uv. No Docker. Destroy steps: README, "How do I remove it?".
+Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only for the laptop run). No Docker. Destroy steps: README, "How do I remove the MicroVM deployment?".
 
 ## Environment
 
-- `AWS_PROFILE`, `AWS_REGION` (default `us-east-1`, passed to OpenTofu as `TF_VAR_region`), `EMAIL_SENDER` (becomes `TF_VAR_email_sender`), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (go to Secrets Manager through stdin), `PACK`, `NAME` (users.sh, default `model-swap-mvm`).
-- `TF_VAR_image_tag` is set by `deploy-microvm.sh` from `.build/image.tag`; set `TF_VAR_email_sender` and `TF_VAR_image_tag` by hand for `tofu destroy`.
+- `AWS_PROFILE`, `AWS_REGION` (default `us-east-1`, passed to OpenTofu as `TF_VAR_region`), `EMAIL_SENDER` (becomes `TF_VAR_email_sender`), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (sent as the ephemeral `TF_VAR_provider_keys` into a write-only secret attribute), `PACK`, `NAME` (users.sh, default `model-swap-mvm`).
+- `TF_VAR_image_tag` is set by `deploy-microvm.sh` from `.build/image.tag`; set `TF_VAR_email_sender`, `TF_VAR_image_tag` and `TF_VAR_provider_keys` by hand for `tofu plan` and `tofu destroy`.
+- `CORS_ORIGIN` (optional, `server/app.py`): allow one cross-origin page (`content-type`, `x-aws-proxy-auth`). Not set in the MicroVM image, where the page and the agent share the CloudFront origin.
 
 ## Gotchas
 

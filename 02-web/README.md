@@ -1,17 +1,14 @@
 # Switch AI Models Mid-Chat: Static Web UI for a Strands Agent
 
-This static page lets you change the model between two questions and shows the new model answering from the same conversation. It is four files with no framework, no build step and no third-party script, and it talks only to the contract in [docs/API.md](../docs/API.md), so the same files work against the laptop server, Amazon API Gateway with AWS Lambda, Amazon Bedrock AgentCore Runtime and AWS Lambda MicroVMs.
+This static page lets you change the model between two questions and shows the new model answering from the same conversation. It is four files with no framework, no build step and no third-party script, and it talks only to the contract in [docs/API.md](../docs/API.md), so the same files work against the laptop server and against any backend that implements that contract. This repository tests them with the laptop server, Amazon API Gateway with AWS Lambda, Amazon Bedrock AgentCore Runtime and AWS Lambda MicroVMs.
 
 ![Diagram of the web page: the browser loads index.html, app.js, style.css and config.json from a static host, signs in with Amazon Cognito using code flow with PKCE, and sends POST /invocations with the Cognito access token to API Gateway or AgentCore Runtime. On the Lambda MicroVMs deployment it gets a MicroVM token from the broker and sends the call through CloudFront /mvm/* to its MicroVM.](images/architecture.png)
-
-The same patterns (one static page, one HTTP contract, a JSON config file per deployment) carry over to other agent frameworks.
 
 ## What do I need before I start?
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/), to run the local server (`uv sync --project 01-agent --extra dev --extra aws --extra server` from the repo root).
 - A `.env` file at the repo root with at least one provider key (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`). For Bedrock models, also AWS credentials with Amazon Bedrock model access and `BEDROCK_ENABLED=true` in `.env` (the server does not set it). Never commit this file.
 - A current Chrome, Edge, Firefox or Safari. The page uses `fetch` streams, `crypto.subtle` and `TextDecoderStream`.
-- For the GIF recorder only: Playwright with Chrome, `ffmpeg`, `gifski` and `gifsicle`.
 
 ## What does the page show?
 
@@ -25,17 +22,11 @@ The same patterns (one static page, one HTTP contract, a JSON config file per de
 | Mode list | Toolbox, Builder, SDK agent. A mode change starts a new session id, as [docs/API.md](../docs/API.md) requires. |
 | Model list | Filled from `{"action":"models"}`. Unavailable models are disabled. |
 
-Model text goes into the page only through `textContent`. A small markdown subset (paragraphs, lists, headings as bold, code fences, `code`, `**bold**`) is built from DOM nodes, so HTML in an answer is shown as text. `app.js` has no `innerHTML`, `eval` or `document.write`. The browser run checked this by hand with a stubbed answer containing `<img onerror>` (checked on 2026-12-24); no automated browser test of it exists.
+Model text goes into the page only through `textContent`. A small markdown subset (paragraphs, lists, headings as bold, code fences, `code`, `**bold**`) is built from DOM nodes, so HTML in an answer is shown as text. `app.js` has no `innerHTML`, `eval` or `document.write`. A hand test with a stubbed answer containing `<img onerror>` showed it as text; no automated test covers it.
 
 ## How do I run it on my laptop?
 
-The FastAPI server in `03-open-source/server` serves `02-web/` at `/`. From the repo root:
-
-```bash
-uv sync --project 01-agent --extra dev --extra aws --extra server
-uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
-# open http://127.0.0.1:8080/
-```
+Start the server from the root README: [How do I run it on my laptop?](../README.md#how-do-i-run-it-on-my-laptop). It serves `02-web/` at `/`.
 
 With the default `config.json` the page calls its own origin and sends no `Authorization` header. Open it through a server: `file://` does not work because `fetch("config.json")` and the API calls need an origin.
 
@@ -90,6 +81,7 @@ Browser calls to API Gateway and AgentCore need CORS (cross-origin resource shar
 
 | Deployment | Who writes `config.json` | What it sets |
 |---|---|---|
+| Any container platform | You write `config.json`. | `apiBase` is your gateway origin, `auth.enabled` follows your proxy. |
 | Laptop | You. The committed file is the default. | `apiBase` `""`, `auth.enabled` `false`. |
 | AWS Lambda behind API Gateway | `04-aws/scripts/deploy-ui.sh lambda` | `apiBase` is the API URL from the `ModelSwapLambda` stack output, `invocationsPath` `/invocations`, Cognito `issuer`, `clientId`, `scope` `openid aws.cognito.signin.user.admin`, `redirectUri` the CloudFront URL, `logoutEndpoint`. |
 | Amazon Bedrock AgentCore Runtime | `04-aws/scripts/deploy-ui.sh agentcore` | `apiBase` `https://bedrock-agentcore.<region>.amazonaws.com`, `invocationsPath` `/runtimes/<url-encoded-runtime-arn>/invocations?qualifier=DEFAULT`, same Cognito values as above. |
@@ -116,11 +108,11 @@ The page runs the OAuth 2.0 authorization code flow as a public client, with PKC
 3. The page sends the **access token** as `Authorization: Bearer <token>` on every call. It never sends the ID token, because the API authorizers check access-token claims (scope for API Gateway, `client_id` for AgentCore). A 401 or 403 clears the token and asks you to sign in again.
 4. **Sign out** clears the token and, if `auth.logoutEndpoint` is set, goes to the Cognito `/logout` URL.
 
-The access token lives in `sessionStorage`. It stays for this tab, survives a reload, disappears when the tab closes and is not shared with other tabs. The page requests and keeps no refresh token, so a stolen copy is worth at most the token lifetime (Cognito default 60 minutes). The IETF guidance for browser-based apps ([OAuth 2.0 for Browser-Based Apps](https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/)) prefers memory only. This page accepts the weaker option so a reload does not force a new sign-in. The Content-Security-Policy (CSP) below is what protects that storage from injected script.
+The access token lives in `sessionStorage`: it survives a reload, disappears when the tab closes and is not shared with other tabs. The page requests no refresh token, so a stolen token works for at most its lifetime (Cognito default: 60 minutes). The [IETF guidance](https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/) prefers memory only; this page keeps the token in `sessionStorage` so a reload does not force a new sign-in. The Content-Security-Policy (CSP) in [Why is `connect-src` a list of AWS domains?](#why-is-connect-src-a-list-of-aws-domains) limits injected script.
 
 On the MicroVM deployment (AWS Lambda MicroVMs) the access token goes to the broker, which returns a 30-minute MicroVM token for port 8080. The page keeps that token in memory only and asks again a minute before it expires, or when the MicroVM answers 403, 404 or 502.
 
-Verification status: the flow was tested against a local stub identity provider (it checked `S256(code_verifier) == code_challenge`, no client secret, and the `Authorization` header on API calls). A browser sign-in against Cognito is not verified. The MicroVM email-code sign-in was checked by script (checked on 2026-12-28).
+Not covered by a browser test: sign-in against Cognito. A local stub identity provider covers the PKCE check (`S256(code_verifier) == code_challenge`), the absence of a client secret and the `Authorization` header.
 
 ## How does the page talk to the API?
 
@@ -133,14 +125,12 @@ Verification status: the flow was tested against a local stub identity provider 
 
 The events are the ones in [docs/API.md](../docs/API.md): `models`, `agent`, `model_switched`, `text`, `tool_use`, `tool_result`, `result`, `metrics`, `error`. The page ignores any other `type`.
 
-The page was checked in Chrome against the local server with live models in the three modes (checked on 2026-12-24). That run predates the OIDC discovery sign-in and the MicroVM broker code, which have no browser run.
-
 ## Why is `connect-src` a list of AWS domains?
 
 `index.html` carries the policy as a `<meta http-equiv>` tag. Its `connect-src` is:
 
 ```
-connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.on.aws
+connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com
 ```
 
 `config.json` is read at run time, so the API and identity hosts are not known when the HTML is written, and a meta policy cannot be generated per deployment without a build step. The narrowest static list that covers every deployment here is:
@@ -153,24 +143,13 @@ connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*
 
 This list is still wider than the exact origins. Script injected past `script-src` could send data to any AWS-hosted host, including one an attacker owns.
 
-To pin exact origins, send a `Content-Security-Policy` HTTP header from the server or the CloudFront response headers policy with `connect-src 'self' <api origin> <issuer origin> <cognito domain>`. The browser enforces the meta policy and the header together, so the stricter one wins. A header can also carry `frame-ancestors`, which a meta tag cannot; the `04-aws` base stack sets `frame-ancestors 'none'` that way. MDN references: [`connect-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src), [`frame-ancestors`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors), [CSP guide](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP).
+To pin exact origins, send a `Content-Security-Policy` HTTP header from the server or the CloudFront response headers policy with `connect-src 'self' <api origin> <issuer origin> <cognito domain>`. The browser enforces the meta policy and the header together, so the stricter one wins. A header can also carry `frame-ancestors`, which a meta tag cannot; the `04-aws` base stack sets `frame-ancestors 'none'` that way. MDN: [`connect-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src), [`frame-ancestors`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors).
 
-## How do I record the README GIFs?
+If your API or identity provider is not on AWS, replace the AWS sources in the `connect-src` meta tag with your own origins.
 
-`demo/record_demo.py` drives the page with Playwright against a running server and live models, and writes one GIF per mode. It makes live model calls, so it costs money; the footer of each answer shows the cost per turn.
+## Where does the frog come from?
 
-```bash
-uv pip install --python 01-agent/.venv/bin/python playwright==1.66.1 && 01-agent/.venv/bin/playwright install chromium     # or use the installed Chrome
-# terminal 1: the server from "How do I run it on my laptop?"
-# terminal 2, from the repo root:
-01-agent/.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
-```
-
-Options: `--url` (default `http://127.0.0.1:8080`), `--out` (default `images/demo`), `--modes` (default `toolbox,builder,sdk`). Each GIF starts with one turn already in the conversation, then shows two turns on two other models: the divider, the answer from the shared context and the per-model totals. The script speeds up waiting time, encodes at 12 fps and 960 px wide with `gifski`, then runs `gifsicle -O3`. Output: `images/demo/demo-<mode>.gif`.
-
-## What does it look like, and where does the frog come from?
-
-The look follows strandsagents.com: near-black background with a faint green dot grid, primary green `#00cc60`, pink `#ff70eb` for small labels, JetBrains Mono when installed and the system monospace otherwise (no web font is loaded). The frog is the Strands pixel frog: the paths of [strandsagents.com/favicon.svg](https://strandsagents.com/favicon.svg?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), copied inline, outline only, filled with `#00cc60`. The file lives in [strands-agents/docs](https://github.com/strands-agents/docs/tree/main/site/public) (`site/public/favicon.svg`), an Apache-2.0 repository, and the artwork is credited to the Strands Agents project. The frog and the pond decorate the switch; the divider in the chat carries the same information.
+The frog is the Strands pixel frog: the paths of [strandsagents.com/favicon.svg](https://strandsagents.com/favicon.svg?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), copied inline and filled with the primary green. The favicon lives in the Apache-2.0 [strands-agents/docs](https://github.com/strands-agents/docs/tree/main/site/public) repository (`site/public/favicon.svg`); the Strands Agents project made the artwork.
 
 ## Troubleshooting
 
@@ -183,7 +162,7 @@ The look follows strandsagents.com: near-black background with a faint green dot
 | "Sign-in failed: token endpoint answered 400" | `auth.redirectUri` (or the page URL) is not in the app client's allowed callback URLs, or `clientId` is wrong. |
 | "OIDC discovery failed" | `auth.issuer` is wrong or blocked. Open `<issuer>/.well-known/openid-configuration` in the browser. |
 | "Not authorized (HTTP 401)" or 403 after sign-in | The token expired, or the scope is missing. The API Gateway authorizer needs `aws.cognito.signin.user.admin` in `auth.scope`. Sign in again. |
-| Browser console shows a CORS or CSP `connect-src` error | CORS: the API must allow the page origin, `Authorization`, `Content-Type` and `POST`. CSP: the API host must match one of the four `connect-src` sources, or you must edit the meta tag. |
+| Browser console shows a CORS or CSP `connect-src` error | CORS: the API must allow the page origin, `Authorization`, `Content-Type` and `POST`. CSP: the API host must match one of the three `connect-src` sources, or you must edit the meta tag. |
 | Old `config.json` after a deploy | Run `deploy-ui.sh` again (it invalidates CloudFront) and hard-reload. |
 | "Starting your MicroVM…" for a minute | The broker retries every 5 seconds, up to 8 times, while your MicroVM starts. Try again after it ends. |
 | Sign out reloads the page but you stay signed in at the identity provider | Set `auth.logoutEndpoint` to the Cognito `/logout` URL and allow the page URL as a sign-out URL. |
@@ -208,13 +187,10 @@ The server marks open-weights models that run on your hardware with `show_tokens
 
 ### Where do the models come from?
 
-From the allowlist in `01-agent/model_swap/registry.py`, through `{"action":"models"}`. The page does not hold a model id.
+From the allowlist `01-agent/model_swap/models.json` (read by `registry.py`), through `{"action":"models"}`. The page does not hold a model id.
 
 ## References
 
-- [Cognito authorization endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
-- [Cognito token endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
-- [Cognito logout endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
 - [RFC 7636: PKCE](https://datatracker.ietf.org/doc/html/rfc7636)
 - [MDN: Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP)
 

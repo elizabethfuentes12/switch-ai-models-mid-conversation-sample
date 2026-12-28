@@ -113,8 +113,7 @@ variable "provider_keys" {
   type        = map(string)
   ephemeral   = true
   sensitive   = true
-  default     = null
-  description = "JSON object with OPENAI_API_KEY and ANTHROPIC_API_KEY. Pass TF_VAR_provider_keys when provider_keys_version changes."
+  description = "OPENAI_API_KEY and ANTHROPIC_API_KEY as a JSON object. Required on every plan, apply and destroy (TF_VAR_provider_keys); sent only when provider_keys_version changes."
 }
 
 variable "provider_keys_version" {

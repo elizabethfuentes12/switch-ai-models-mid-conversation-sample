@@ -1,10 +1,8 @@
 # Cognito Sign-In and CloudFront UI Host for a Strands Agent (CDK)
 
-The two agent stacks need the same sign-in and the same place to serve the web UI. `ModelSwapBase` creates them once with the AWS CDK (Cloud Development Kit): an Amazon Cognito user pool, a private Amazon S3 bucket behind Amazon CloudFront, and the AWS Secrets Manager secrets for the provider keys and the test user. The agent is a Strands Agents harness agent; this stack holds no agent code.
+`ModelSwapBase` creates what both agent stacks share, with the AWS CDK (Cloud Development Kit): an Amazon Cognito user pool, a private Amazon S3 bucket behind Amazon CloudFront for the web UI, and two AWS Secrets Manager secrets (provider keys, test user). It has no agent code.
 
 ![All three stacks of the AWS track (this README covers the base stack): a user signs in with the Cognito user pool and its two app clients, loads the UI from CloudFront backed by a private S3 bucket, and the Lambda and AgentCore stacks import the user pool, client ids and provider-keys secret](../images/architecture.png)
-
-The overview of the three stacks is in [`../README.md`](../README.md).
 
 ## What does this stack create?
 
@@ -55,13 +53,12 @@ OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.
 - **Why a second, password-only client?** `get-token.py` signs in with username and password and no browser. The web client has no password flow.
 - **Why `REPLACE_ME` in the provider-keys secret?** The placeholder stays on purpose: changing the secret's generator makes CloudFormation regenerate the secret and wipe the stored keys. The registry treats the placeholder as no key.
 - **Why does the page find endpoints by discovery?** `config.json` holds the issuer; the page reads the authorize and token endpoints from OIDC discovery. Cognito's discovery document has no end-session endpoint, so `deploy-ui.sh` writes the [logout endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) into the config.
-- **Which cdk-nag checks run?** The AwsSolutions checks. Each suppression has a reason in the code: no MFA and no advanced security (one scripted test user, no self sign-up), no WAF, geo restriction, access logs or custom certificate for a static sample UI, no rotation for third-party keys and a throwaway password.
 
 ## What should I watch for?
 
 - Other stacks import the exports, so `cdk destroy` of this stack fails while `ModelSwapLambda` or `ModelSwapAgentCore` exist.
 - The Cognito domain prefix is built from the stack id; a re-created stack gets a new prefix and a new URL.
-- Not verified: the headers above on the deployed CloudFront distribution, and browser sign-in through the managed login. Checked on 2026-12-27.
+- The deployed CloudFront headers and the browser sign-in through the managed login are not tested.
 
 ## Troubleshooting
 

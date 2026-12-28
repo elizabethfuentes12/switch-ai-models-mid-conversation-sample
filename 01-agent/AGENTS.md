@@ -32,7 +32,7 @@ From the repo root:
 ```bash
 uv sync --project 01-agent --extra dev --extra aws --extra server
 (cd 01-agent && .venv/bin/pytest)                                  # must pass; FakeModel, no network
-ruff check --fix 01-agent && ruff format 01-agent # must be clean
+01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .  # must be clean
 01-agent/.venv/bin/python 01-agent/tests/show_agent.py     # what the model receives per mode
 # live check (costs money, needs keys, AWS_PROFILE and BEDROCK_ENABLED handled by the script):
 AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-agent/tests/live_swap.py \

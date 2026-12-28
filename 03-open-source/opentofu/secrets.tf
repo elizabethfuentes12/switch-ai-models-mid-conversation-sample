@@ -13,6 +13,6 @@ resource "aws_secretsmanager_secret" "provider_keys" {
 
 resource "aws_secretsmanager_secret_version" "provider_keys" {
   secret_id                = aws_secretsmanager_secret.provider_keys.id
-  secret_string_wo         = var.provider_keys == null ? null : jsonencode(var.provider_keys)
+  secret_string_wo         = jsonencode(var.provider_keys)
   secret_string_wo_version = var.provider_keys_version
 }

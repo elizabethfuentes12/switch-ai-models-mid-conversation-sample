@@ -4,8 +4,6 @@ The agent (a Strands Agents harness agent) is deployed as a zip to Amazon Bedroc
 
 ![All three stacks of the AWS track (this README covers the AgentCore stack): the browser calls the AgentCore Runtime endpoint with a Cognito access token, the runtime validates the JWT and starts each turn inside Strands Box, which reaches DynamoDB, Amazon Bedrock models, OpenAI, Anthropic and the documentation servers only through egress routes, with traces going to CloudWatch](../images/architecture.png)
 
-The overview of the three stacks is in [`../README.md`](../README.md).
-
 ## What does this stack create?
 
 `ModelSwapAgentCore` (`agentcore_stack.py`) imports the user pool, the two client ids and the provider-keys secret from `ModelSwapBase`.
@@ -84,7 +82,7 @@ The policy is default-deny (`policy_text` in `box_runner.py`).
 
 ### How does Python run inside Box?
 
-`monty = false` plus a `[tool.python3]` that runs the runtime's Python with read on the workspace and the standard library, and write on the workspace. Box's Monty interpreter cannot import a file the model wrote earlier in the turn, so tests would not run under it.
+Box runs Python with `monty = false` and a `[tool.python3]` entry: the runtime's Python reads the workspace and the standard library and writes the workspace. Box's Monty interpreter cannot import a file the model wrote earlier in the turn, so tests would not run under it.
 
 ### How do traces and deadlines work?
 
@@ -95,10 +93,10 @@ The policy is default-deny (`policy_text` in `box_runner.py`).
 
 ### What are the limits?
 
-- Each request starts a new box and a new agent process, which adds the overhead above.
-- The workspace lives in the runtime session. The UI and `live_swap.py` send `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id`, so a conversation keeps its files. Without the header the next request can land in another session and the files are gone; the conversation survives because it is in DynamoDB.
+- Each request starts a new box and a new agent process, which adds about 7 s per request ([Does Box add latency?](#does-box-add-latency)).
+- The workspace lives in the runtime session. Send `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` (the UI and `live_swap.py` do) so a conversation keeps its files; see [the track README](../README.md#what-behaves-in-a-way-i-may-not-expect).
 - `python3` has direct read-write access to the workspace with no per-file decision (Box docs, `monty`), so the Shell gets the same reach there, delete and move included.
-- Not verified: cancellation, timeout and forced-termination cleanup.
+- Cleanup after a cancelled, timed-out or killed box is not tested.
 
 ## Why is it built this way?
 
@@ -107,8 +105,11 @@ The policy is default-deny (`policy_text` in `box_runner.py`).
 - **Why 270 s?** AgentCore ends a synchronous request after 15 minutes ([limits](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/bedrock-agentcore-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)); the turn deadline is shorter, so the caller gets a `cancelled` result.
 - **Why `opentelemetry-instrument` as the entry point?** The runtime does not bundle ADOT, so the agent starts under it ([Strands agents on AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/acv-strands-on-runtime.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). Transaction Search must be on in the account.
 - **Why does CORS allow `*`?** AgentCore answers the preflight itself with `Access-Control-Allow-Origin: *`, and the CDK construct has no option to restrict it. The token is still required on every call and no cookies are used.
-- **Which Box gotchas did the deployed runtime show?** Policy paths under HOME are spelled `~/` so the policy names only the workspace; HOME is never a filesystem grant; Linux needs `read` beside every `write`; Box owns `OTEL_EXPORTER_OTLP_*`, so the config does not set them; the Anthropic route keeps the default `Authorization: Bearer` header.
-- **Which cdk-nag checks run?** The AwsSolutions checks; the suppressions name the documented role statements, the CDK-granted asset read and the cross-Region Bedrock profile. `botocore` instrumentation is off for the reason in the [track README](../README.md#what-behaves-in-a-way-i-may-not-expect).
+- **What did the deployed runtime teach about Box?**
+  - Policy paths under HOME are spelled `~/`, so the policy names only the workspace. HOME is never a filesystem grant.
+  - Linux needs `read` beside every `write`.
+  - Box owns `OTEL_EXPORTER_OTLP_*`, so the config does not set them.
+  - The Anthropic route keeps the default `Authorization: Bearer` header.
 
 ## Troubleshooting
 
@@ -130,15 +131,7 @@ Builder mode lets the model write and run code. Box keeps provider keys and the 
 
 ### Does Box add latency?
 
-Yes, about 7 s per request on the deployed runtime (measured on 2026-12-24). Set `BOX=off` in `agentcore_stack.py` to run the agent in the runtime process without builder file and shell tools.
-
-### How long can a turn run?
-
-The agent cancels at 270 s and the runtime allows 15 minutes per synchronous request. Lambda cancels at 25 s, see [`02-lambda`](../02-lambda/).
-
-### Why does the AgentCore stack use SSE and the Lambda stack does not?
-
-AgentCore Runtime streams the async generator of `entrypoint.py` as SSE (Server-Sent Events). The Lambda REST integration is buffered.
+Yes, about 7 s per request on the deployed runtime. Set `BOX=off` in `agentcore_stack.py` to run the agent in the runtime process without builder file and shell tools.
 
 ---
 

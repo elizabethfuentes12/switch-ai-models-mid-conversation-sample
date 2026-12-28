@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Denial checks, run before the page is published (deploy-microvm.sh step 5) and any time after.
+# Denial checks, run before the page is published (deploy-microvm.sh step 4) and any time after.
 # Exits non-zero at the first check that does not get the expected status. Tokens are never printed.
 #
 #   broker, no token / a forged token             -> 401 (API Gateway JWT authorizer)

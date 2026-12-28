@@ -1,10 +1,8 @@
 # Strands Agent on AWS Lambda: REST API with a Cognito Authorizer
 
-The agent (a Strands Agents harness agent) switches model mid-conversation. This stack packages it as one zip for AWS Lambda behind an Amazon API Gateway REST API. The Cognito authorizer validates the token, Lambda answers one JSON document per turn, and Amazon DynamoDB holds the history so a cold start keeps the context.
+This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gateway REST API. The Cognito authorizer validates the token, Lambda answers one JSON document per turn, and Amazon DynamoDB holds the history, so a cold start keeps the context.
 
 ![All three stacks of the AWS track (this README covers the Lambda stack): the browser calls an API Gateway REST API with a Cognito authorizer, which invokes the Lambda function running handler.py and the agent; the function reads provider keys from Secrets Manager, stores sessions and memory in DynamoDB, calls OpenAI, Anthropic and Amazon Bedrock models and sends traces to CloudWatch](../images/architecture.png)
-
-The overview of the three stacks is in [`../README.md`](../README.md).
 
 ## What does this stack create?
 
@@ -42,7 +40,7 @@ export OTEL_LAYER_ARN=<adot-python-layer-arn>
 bash 04-aws/scripts/deploy-ui.sh lambda
 ```
 
-`OTEL_LAYER_ARN` is the ARN of the AWS Distro for OpenTelemetry (ADOT) Python layer for your Region. It is given at deploy time and never stored in the repo. Take it from the "layer ARNs" table in [Send AI agent telemetry to CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). `lambda_stack.py` reads it when the app loads, so `cdk synth` and `cdk destroy` need it too.
+The ARN is explained in [`../README.md`](../README.md#how-do-i-deploy-it). `lambda_stack.py` reads it when the app loads, so `cdk synth` and `cdk destroy` need it too.
 
 ```bash
 (cd 04-aws/02-lambda && cdk destroy -f)
@@ -60,12 +58,11 @@ Test it with the commands in [`../README.md`](../README.md#how-do-i-test-a-deplo
 ## Why is it built this way?
 
 - **Why a plain handler and no streaming?** The [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) uses `def handler(event, context)` and does not stream. The REST integration is buffered.
-- **Why 29 s and 25 s?** A REST API integration times out at 29 s ([quotas](https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), and the function timeout is set to the same value. `TURN_DEADLINE_SECONDS=25` makes the agent end its own turn as `cancelled` first, so the caller gets `200` with the events so far and no 504. This cancel path is not verified live. For longer turns use the [AgentCore stack](../03-agentcore/).
+- **Why 29 s and 25 s?** A REST API integration times out at 29 s ([quotas](https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), and the function timeout is set to the same value. `TURN_DEADLINE_SECONDS=25` makes the agent end its own turn as `cancelled` first, so the caller gets `200` with the events so far and no 504. The cancel path is not tested against a deployment. For longer turns use the [AgentCore stack](../03-agentcore/).
 - **Why does the layer provide OpenTelemetry?** The zip ships no `opentelemetry*` package, because a second copy in `/var/task` shadows the layer's and breaks the distro at import. Traces use `AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-instrument` and the X-Ray OTLP (OpenTelemetry Protocol) endpoint with a custom log group header, as in the AWS page above. No account-wide setting changes.
-- **Why is botocore instrumentation off?** Its spans carry the role's temporary access key id; see [Credentials in spans](../README.md#what-behaves-in-a-way-i-may-not-expect).
-- **Why is Python 3.13 pinned?** `pyproject.toml` requires it and the zip's wheels are built for it. A newer runtime needs a new build.
-- **Why `cloud_watch_role=True`?** The stage's ERROR logging needs an API Gateway CloudWatch role. CDK sets it in the account-wide API Gateway settings, which every API in the account in this Region uses. To avoid that, reuse an existing account role and remove the option. What `cdk destroy` does to that setting is not verified.
-- **Which cdk-nag checks run?** The AwsSolutions checks. Each suppression in the code has a reason: scoped wildcards for log streams, X-Ray and cross-Region Bedrock profiles; no WAF; OPTIONS without a token; pinned runtime.
+- **Why is botocore instrumentation off?** Its spans carry the role's temporary access key id; see the `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` row of the [track README](../README.md#which-environment-variables-do-the-stacks-set).
+- **Why is Python 3.13 pinned?** `01-agent/pyproject.toml` requires it and the zip's wheels are built for it. A newer runtime needs a new build.
+- **Why `cloud_watch_role=True`?** The stage's ERROR logging needs an API Gateway CloudWatch role. CDK sets it in the account-wide API Gateway settings, which every API in the account in this Region uses. To avoid that, reuse an existing account role and remove the option. The effect of `cdk destroy` on that setting is not tested.
 
 ## Which environment variables does the function set?
 
@@ -92,21 +89,11 @@ The variables shared with the AgentCore stack are in the [table of the track REA
 
 ## FAQ
 
-### Why does the Lambda stack not stream the answer?
-
-The Strands Lambda guide uses a buffered handler, and the REST API integration is buffered. Each turn returns one JSON document, `{"events": [...]}`. Use the [AgentCore stack](../03-agentcore/) for streaming SSE (Server-Sent Events).
-
 ### Can the agent run code on this stack?
 
-Builder mode with file and shell tools runs only inside Strands Box (a sandbox that runs the agent under a policy for files, shell and network), which this stack does not use. Here the model gets the pack's tools and a Monty interpreter (Python in a sandbox with no filesystem or network). See [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
+Builder mode with file and shell tools runs only inside Strands Box, which this stack does not use. Here the model gets the pack's tools and a Monty interpreter (Python in a sandbox with no filesystem or network). See [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
 
-### How do I switch the pack or the model list?
-
-Set `AGENT_PACK` or `AGENT_PACK_DIR` before `build-lambda-zip.sh`. Models come from the allowlist `models.json`, and the Bedrock grants cover only the Bedrock models listed there.
-
-### Where does a conversation live?
-
-In the DynamoDB `Sessions` table under the user's `sub`. A cold start or a new execution environment reads it back; `cold-start-check.py` checks that.
+More answers (streaming, pack and model changes, where a conversation lives) are in the [track FAQ](../README.md#faq).
 
 ---
 

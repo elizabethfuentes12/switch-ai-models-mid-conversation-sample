@@ -32,7 +32,7 @@ COMPUTE, AI, INTEGRATION, DATABASE, STORAGE, SECURITY, NETWORK, MANAGEMENT = (
     "#E7157B",
 )
 # One colour per kind of flow (legend in every diagram).
-REQUEST, MODEL, STATE, AUTH = "#009900", "#FF8000", "#0066CC", "#8C4FFF"
+REQUEST, MODEL, STATE, AUTH, KEYS, LOGS = "#009900", "#FF8000", "#0066CC", "#8C4FFF", "#DD344C", "#545B64"
 
 ICON = (
     "sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor={color};strokeColor=#ffffff;dashed=0;"
@@ -195,6 +195,8 @@ LEGEND = [
     (MODEL, "Model call"),
     (STATE, "Conversation and state"),
     (AUTH, "Sign-in"),
+    (KEYS, "Provider keys"),
+    (LOGS, "Logs and traces"),
 ]
 
 
@@ -204,7 +206,7 @@ def overview() -> Diagram:
     rows = [60, 200, 340, 480]  # icon tops; centres at +30, labels below
     you = d.user("You<div>(browser or script)</div>", 0, 300)
     # Open source first: the same container image runs on a laptop, Kubernetes, Podman or any OCI platform.
-    d.group("Open source: runs anywhere", "#7AA116", 170, 10, 270, 290)
+    d.group("Open source: a laptop or a container image", "#7AA116", 170, 10, 270, 290)
     d.group("AWS (AWS CDK)", "#147EBA", 170, 320, 270, 290)
     hosts = [
         d.brand("Laptop<div>FastAPI + uvicorn</div>", "fastapi", 240, rows[0] - 20),
@@ -238,28 +240,33 @@ def overview() -> Diagram:
         d.aws("Amazon Bedrock<div>Nova, gpt-oss-120b</div>", "bedrock", AI, 940, rows[2]),
         d.brand("Ollama<div>open weights you host</div>", "ollama", 940, rows[3]),
     ]
-    store = d.aws(
-        "The conversation, per user<div>a file (open source) or Amazon DynamoDB (AWS)</div>",
-        "dynamodb",
-        DATABASE,
-        600,
+    store = d.box(
+        "The conversation, per user<div>in-process memory, a file, or Amazon DynamoDB</div>",
+        495,
         670,
+        270,
+        50,
     )
     host_rows = [rows[0] - 20, rows[1] - 50, rows[2] + 20, rows[3] + 20]
     for h, y in zip(hosts, host_rows):
-        d.edge(you, h, REQUEST, points=[(150, 330), (150, y + 30)], entry="entryX=0;entryY=0.5;")
+        d.edge(you, h, REQUEST, both=True, points=[(150, 330), (150, y + 30)], entry="entryX=0;entryY=0.5;")
         d.edge(
-            h, box, REQUEST, exit_="exitX=1;exitY=0.5;", entry=f"entryX=0;entryY={(y + 30 - 10) / 600:.4f};"
+            h,
+            box,
+            REQUEST,
+            both=True,
+            exit_="exitX=1;exitY=0.5;",
+            entry=f"entryX=0;entryY={(y + 30 - 10) / 600:.4f};",
         )
     for m, y in zip(models, rows):
         d.edge(box, m, MODEL, exit_=f"exitX=1;exitY={(y + 30 - 10) / 600:.4f};", entry="entryX=0;entryY=0.5;")
     d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
-    d.legend(100, 790, LEGEND[:3])
+    d.legend(100, 760, LEGEND[:3])
     return d
 
 
 def agent() -> Diagram:
-    """Inside 01-agent: adapter -> api.handle -> run_turn -> harness agent -> router -> provider."""
+    """Inside 01-agent: adapter -> api.handle -> run_turn -> the agent of the mode -> router -> provider."""
     d = Diagram("agent")
     ad = d.box("Adapter<div>FastAPI, Lambda handler</div><div>or AgentCore entrypoint</div>", 0, 190, 160, 80)
     api = d.box("api.handle(body, user_id)<div>the request contract</div>", 210, 195, 180, 70)
@@ -270,19 +277,27 @@ def agent() -> Diagram:
         200,
         90,
     )
-    d.group("Strands Agents harness agent (create_harness)", "#006E34", 690, 40, 300, 440)
+    cache = d.box("Agent cache<div>one agent per (user, session)</div>", 460, 330, 160, 50)
+    ag = d.group("The agent of the chosen mode", "#006E34", 690, 40, 300, 480)
     d.brand("", "strands", 810, 75, 60)
     rt = d.box(
         "ModelRouter + UserChoice<div>serves invocation_state[&quot;model_spec&quot;]</div>",
         710,
-        200,
+        170,
         260,
         60,
     )
-    d.note("The pack (packs/&lt;name&gt;/)", 760, 300, 160)
-    d.brand("@tool<div>functions</div>", "python", 720, 340, 44)
-    d.brand("Skills<div>SKILL.md</div>", "markdown", 818, 340, 44)
-    d.brand("MCP servers<div>mcp.json</div>", "modelcontextprotocol", 916, 340, 44)
+    d.note("The pack (packs/&lt;name&gt;/)", 760, 260, 160)
+    d.brand("@tool<div>functions</div>", "python", 720, 295, 44)
+    d.brand("Skills<div>SKILL.md</div>", "markdown", 818, 295, 44)
+    d.brand("MCP servers<div>mcp.json</div>", "modelcontextprotocol", 916, 295, 44)
+    d.box(
+        "toolbox: harness + tools + MCP<div>builder: harness + skills + MCP</div><div>sdk: strands.Agent + tools + MCP</div>",
+        710,
+        410,
+        260,
+        64,
+    )
     d.group("Candidates from the allowlist (models.json)", "#FF8000", 1030, 40, 300, 480)
     rows = [80, 190, 300, 410]
     cands = [
@@ -291,33 +306,42 @@ def agent() -> Diagram:
         d.aws("BedrockModel", "bedrock", AI, 1150, rows[2]),
         d.brand("OllamaModel (num_ctx 16384)", "ollama", 1150, rows[3]),
     ]
-    st = d.aws(
-        "SnapshotSessionManager + storage<div>sessions/&lt;user&gt;/ and memory user-&lt;user&gt;</div><div>(memory, file or Amazon DynamoDB)</div>",
-        "dynamodb",
-        DATABASE,
-        510,
-        420,
+    st = d.box(
+        "Session manager + storage<div>sessions/&lt;user&gt;/ and memory user-&lt;user&gt;</div><div>SESSION_STORE: memory (default), file, dynamodb</div>",
+        680,
+        580,
+        320,
+        64,
     )
-    d.edge(ad, api, REQUEST)
-    d.edge(api, run, REQUEST)
-    d.edge(run, rt, REQUEST)
+    ot = d.brand("Spans per model call<div>OpenTelemetry (OTLP)</div>", "opentelemetry", 1150, 590, 50)
+    d.edge(ad, api, REQUEST, both=True)
+    d.edge(api, run, REQUEST, both=True)
+    d.edge(run, cache, REQUEST, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.edge(cache, ag, REQUEST, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.6875;")
     for c, y in zip(cands, rows):
         d.edge(
             rt,
             c,
             MODEL,
-            points=[(1060, 230), (1060, y + 30)],
+            points=[(1060, 200), (1060, y + 30)],
             exit_="exitX=1;exitY=0.5;",
             entry="entryX=0;entryY=0.5;",
         )
-    d.edge(run, st, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
-    d.brand("Spans per model call<div>OpenTelemetry (OTLP)</div>", "opentelemetry", 230, 420, 50)
-    d.legend(0, 600, LEGEND[:3])
+    d.edge(ag, st, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.edge(
+        ag,
+        ot,
+        LOGS,
+        exit_="exitX=1;exitY=0.95;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(1010, 496), (1010, 615)],
+    )
+    d.legend(0, 680, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[5]])
     return d
 
 
 def web() -> Diagram:
-    """02-web: the static page, Cognito sign-in and the three back ends it can call."""
+    """02-web: the static page, Cognito sign-in and the back ends it can call."""
     d = Diagram("web")
     u = d.brand(
         "The page in your browser<div>HTML, CSS, JavaScript</div><div>(no build step)</div>",
@@ -326,147 +350,191 @@ def web() -> Diagram:
         170,
         60,
     )
-    d.region("AWS Cloud", 110, 0, 820, 620)
+    lap = d.brand("Laptop: FastAPI serves 02-web<div>and the agent, no sign-in</div>", "fastapi", 0, 470, 60)
+    d.region("AWS Cloud", 110, 0, 860, 640)
     cf = d.aws("Amazon CloudFront", "cloudfront", NETWORK, 220, 60)
     s3 = d.aws(
         "Amazon S3<div>index.html, app.js,</div><div>style.css, config.json</div>", "s3", STORAGE, 440, 60
     )
     cg = d.aws("Amazon Cognito<div>managed login (code + PKCE)</div>", "cognito", SECURITY, 220, 250)
-    d.group("The back end that config.json names", "#147EBA", 180, 400, 720, 200)
+    bk = d.aws(
+        "MicroVM broker<div>API Gateway HTTP API + AWS Lambda</div><div>access token in; MicroVM id + token out</div>",
+        "lambda",
+        COMPUTE,
+        560,
+        250,
+    )
+    d.group("The back end that config.json names", "#147EBA", 180, 410, 760, 210)
     backs = [
         d.aws(
             "Amazon API Gateway + AWS Lambda<div>Bearer access token</div>",
             "api_gateway",
             INTEGRATION,
             260,
-            470,
+            480,
         ),
         d.aws(
             "Amazon Bedrock AgentCore Runtime<div>Bearer access token</div>",
             "bedrock_agentcore",
             AI,
             500,
-            470,
+            480,
         ),
         d.aws(
-            "AWS Lambda MicroVMs<div>MicroVM token from the broker,</div><div>calls through CloudFront /mvm/*</div>",
+            "AWS Lambda MicroVM of the user<div>MicroVM token (X-aws-proxy-auth)</div>",
             "lambda",
             COMPUTE,
-            740,
-            470,
+            780,
+            480,
         ),
     ]
-    d.edge(u, cf, REQUEST, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
+    d.edge(u, cf, REQUEST, both=True, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
     d.edge(cf, s3, REQUEST)
     d.edge(u, cg, AUTH, points=[(150, 200), (150, 280)], entry="entryX=0;entryY=0.5;")
+    d.edge(
+        u,
+        lap,
+        REQUEST,
+        both=True,
+        exit_="exitX=0;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(-60, 200), (-60, 500)],
+    )
     for b, x in zip(backs[:2], (290, 530)):
-        d.edge(u, b, REQUEST, points=[(150, 200), (150, 440), (x, 440)], entry="entryX=0.5;entryY=0;")
-    # MicroVM calls are same-origin: CloudFront /mvm/* sends them to the caller's MicroVM (03-open-source web.tf).
+        d.edge(
+            u, b, REQUEST, both=True, points=[(150, 200), (150, 450), (x, 450)], entry="entryX=0.5;entryY=0;"
+        )
+    d.edge(
+        u,
+        bk,
+        REQUEST,
+        both=True,
+        points=[(150, 200), (150, 380), (470, 380), (470, 280)],
+        entry="entryX=0;entryY=0.5;",
+    )
+    # MicroVM calls are same-origin: the page posts to CloudFront /mvm/<id>/..., a CloudFront Function sends them on.
     d.edge(
         cf,
         backs[2],
         REQUEST,
+        both=True,
         exit_="exitX=1;exitY=0.9;",
         entry="entryX=0.5;entryY=0;",
-        points=[(380, 114), (380, 215), (770, 215)],
+        points=[(380, 114), (380, 200), (810, 200)],
     )
-    d.note("/mvm/* to your MicroVM", 600, 192, 170)
-    d.legend(110, 650, [LEGEND[0], LEGEND[3]])
+    d.note(
+        "POST /mvm/&lt;id&gt;/...: a CloudFront Function<div>picks the MicroVM host</div>", 640, 160, 260, 34
+    )
+    d.legend(110, 670, [LEGEND[0], LEGEND[3]])
     return d
 
 
 def open_source() -> Diagram:
-    """03-open-source: Lambda MicroVMs, one per user, sign-in with an emailed code."""
+    """03-open-source: the open-source container image, deployed as one Lambda MicroVM per user."""
     d = Diagram("open-source")
     u = d.user("You", 0, 400)
-    d.region("AWS Cloud", 110, 0, 860, 860)
-    d.brand("Deployed with<div>OpenTofu</div>", "opentofu", 860, 40, 50)
+    d.region("AWS Cloud (deployed with OpenTofu)", 110, 0, 880, 960)
+    d.brand("", "opentofu", 920, 20, 40)
     cf = d.aws(
         "Amazon CloudFront + Amazon S3<div>the page; /mvm/* goes to your MicroVM</div>",
         "cloudfront",
         NETWORK,
         260,
-        60,
+        40,
     )
-    gw = d.aws("Amazon API Gateway<div>HTTP API, JWT authorizer</div>", "api_gateway", INTEGRATION, 260, 220)
-    bk = d.aws("AWS Lambda<div>broker</div>", "lambda", COMPUTE, 460, 220)
-    db = d.aws("Amazon DynamoDB<div>user to MicroVM</div>", "dynamodb", DATABASE, 700, 220)
-    vm = d.group(
-        "AWS Lambda MicroVM of one user (port 8080, token per port)",
-        "#ED7100",
-        230,
-        360,
-        620,
+    gw = d.aws(
+        "Amazon API Gateway<div>HTTP API, JWT authorizer</div><div>(checks the Cognito token)</div>",
+        "api_gateway",
+        INTEGRATION,
+        260,
         220,
-        bottom=True,
     )
-    fa = d.brand("FastAPI<div>model_swap.api</div>", "fastapi", 280, 420, 60)
-    ag = d.brand("Strands harness agent", "strands", 480, 420, 60)
-    ol = d.brand("Ollama<div>qwen3:4b on loopback</div>", "ollama", 700, 420, 60)
-    sm = d.aws("AWS Secrets Manager<div>provider keys</div>", "secrets_manager", SECURITY, 280, 620)
-    cg = d.aws("Amazon Cognito<div>email code, no password</div>", "cognito", SECURITY, 260, 760)
-    ses = d.aws("Amazon SES<div>sends the code</div>", "simple_email_service", INTEGRATION, 500, 760)
-    oa = d.brand("OpenAI", "openai", 1020, 355, 60)
-    an = d.brand("Anthropic", "anthropic", 1020, 515, 60)
-    br = d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 880, 620)
-    for target, y in ((cf, 90), (gw, 250), (cg, 790)):
-        d.edge(
-            u,
-            target,
-            AUTH if target == cg else REQUEST,
-            points=[(160, 430), (160, y)],
-            entry="entryX=0;entryY=0.5;",
-        )
+    bk = d.aws("AWS Lambda<div>broker</div>", "lambda", COMPUTE, 480, 220)
+    db = d.aws("Amazon DynamoDB<div>user to MicroVM</div>", "dynamodb", DATABASE, 720, 220)
+    vm = d.group(
+        "Open-source container image: FastAPI, agent, Ollama (here: one AWS Lambda MicroVM per user)",
+        "#7AA116",
+        230,
+        370,
+        720,
+        270,
+    )
+    fa = d.brand("FastAPI :8080<div>model_swap.api</div>", "fastapi", 280, 430, 60)
+    ag = d.brand("Strands harness agent", "strands", 480, 430, 60)
+    ol = d.brand("Ollama<div>qwen3:4b on loopback</div>", "ollama", 760, 430, 60)
+    disk = d.box("Session and memory files<div>on the MicroVM disk</div>", 680, 570, 220, 50)
+    sm = d.aws("AWS Secrets Manager<div>provider keys</div>", "secrets_manager", SECURITY, 380, 700)
+    cg = d.aws("Amazon Cognito<div>email code, no password</div>", "cognito", SECURITY, 260, 840)
+    ses = d.aws("Amazon SES<div>sends the code</div>", "simple_email_service", INTEGRATION, 520, 840)
+    d.group("Model providers", "#FF8000", 1020, 370, 260, 420)
+    rows = [410, 540, 670]
+    providers = [
+        d.brand("OpenAI", "openai", 1120, rows[0]),
+        d.brand("Anthropic", "anthropic", 1120, rows[1]),
+        d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1120, rows[2]),
+    ]
+    for target, y, flow in ((cf, 70, REQUEST), (gw, 250, REQUEST), (cg, 870, AUTH)):
+        d.edge(u, target, flow, points=[(160, 430), (160, y)], entry="entryX=0;entryY=0.5;")
+    d.note("Cognito<div>access token</div>", 168, 206, 84, 30)
     d.edge(gw, bk, REQUEST)
     d.edge(bk, db, STATE, both=True)
+    d.edge(bk, vm, REQUEST, exit_="exitX=0.5;exitY=1;", entry=f"entryX={(510 - 230) / 720:.4f};entryY=0;")
+    d.note("RunMicrovm", 515, 320, 80)
     d.edge(
         bk,
-        vm,
+        u,
         REQUEST,
-        exit_="exitX=1;exitY=0.85;",
-        entry=f"entryX={(600 - 230) / 620:.4f};entryY=0;",
-        points=[(600, 271)],
+        exit_="exitX=0.5;exitY=0;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(510, 180), (30, 180)],
     )
-    d.note("RunMicrovm, then an auth token for you", 610, 328, 230)
-    # Same origin as the page: a CloudFront Function sends /mvm/<id>/... to that MicroVM, so no CORS preflight.
+    d.note("endpoint + 30-min token, port 8080 only", 300, 170, 230)
     d.edge(
         cf,
         fa,
         REQUEST,
+        both=True,
         exit_="exitX=0;exitY=0.85;",
         entry="entryX=0.5;entryY=0;",
-        points=[(178, 111), (178, 395), (310, 395)],
+        points=[(190, 91), (190, 400), (310, 400)],
     )
-    d.note("/mvm/&lt;id&gt;/invocations + MicroVM token", 220, 336, 240)
-    d.edge(fa, ag, REQUEST)
+    d.note(
+        "/mvm/&lt;id&gt;/invocations + MicroVM token<div>(a CloudFront Function picks the MicroVM host)</div>",
+        200,
+        330,
+        280,
+        34,
+    )
+    d.edge(fa, ag, REQUEST, both=True)
     d.edge(ag, ol, MODEL)
-    d.edge(ag, oa, MODEL, exit_="exitX=0.5;exitY=0;", entry="entryX=0;entryY=0.5;", points=[(510, 385)])
+    for target, y in zip(providers, rows):
+        d.edge(
+            ag,
+            target,
+            MODEL,
+            exit_="exitX=0.5;exitY=0;",
+            entry="entryX=0;entryY=0.5;",
+            points=[(510, 400), (990, 400), (990, y + 30)],
+        )
     d.edge(
         ag,
-        an,
-        MODEL,
-        exit_="exitX=1;exitY=0.9;",
-        entry="entryX=0;entryY=0.5;",
-        points=[(610, 474), (610, 545)],
-    )
-    d.edge(
-        fa,
-        sm,
+        disk,
         STATE,
-        exit_="exitX=0;exitY=0.5;",
+        both=True,
+        exit_="exitX=1;exitY=0.95;",
         entry="entryX=0;entryY=0.5;",
-        points=[(255, 450), (255, 650)],
+        points=[(600, 487), (600, 595)],
     )
     d.edge(
         ag,
-        br,
-        MODEL,
-        exit_="exitX=1;exitY=0.7;",
-        entry="entryX=0;entryY=0.5;",
-        points=[(580, 462), (580, 650)],
+        sm,
+        KEYS,
+        exit_="exitX=0;exitY=0.75;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(445, 475), (445, 670), (410, 670)],
     )
     d.edge(cg, ses, AUTH)
-    d.legend(110, 890, LEGEND)
+    d.legend(110, 990, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3], LEGEND[4]])
     return d
 
 
@@ -474,50 +542,78 @@ def aws() -> Diagram:
     """04-aws: ModelSwapBase, ModelSwapLambda and ModelSwapAgentCore (AWS CDK)."""
     d = Diagram("aws")
     u = d.user("Browser or script", 0, 300)
-    d.region("AWS Cloud (AWS CDK)", 100, 0, 1120, 660)
-    d.group("01-base: ModelSwapBase", "#147EBA", 140, 40, 240, 580)
-    cf = d.aws("Amazon CloudFront<div>+ Amazon S3 (the UI)</div>", "cloudfront", NETWORK, 230, 80)
-    cg = d.aws("Amazon Cognito<div>user pool</div>", "cognito", SECURITY, 230, 280)
-    d.aws(
-        "AWS Secrets Manager<div>provider keys, read by</div><div>both agent stacks</div>",
-        "secrets_manager",
+    d.region("AWS Cloud (AWS CDK)", 100, 0, 1080, 690)
+    d.group("01-base: ModelSwapBase", "#147EBA", 140, 40, 240, 460)
+    cf = d.aws("Amazon CloudFront<div>+ Amazon S3 (the UI)</div>", "cloudfront", NETWORK, 230, 90)
+    cg = d.aws(
+        "Amazon Cognito<div>user pool; issues the</div><div>access tokens both stacks check</div>",
+        "cognito",
         SECURITY,
         230,
-        480,
+        300,
     )
-    d.group("02-lambda: ModelSwapLambda", "#8C4FFF", 420, 120, 380, 180)
-    gw = d.aws("Amazon API Gateway<div>REST, Cognito authorizer</div>", "api_gateway", INTEGRATION, 460, 200)
-    fn = d.aws("AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 680, 200)
-    d.group("03-agentcore: ModelSwapAgentCore", "#01A88D", 420, 340, 380, 220)
+    d.group("02-lambda: ModelSwapLambda", "#8C4FFF", 420, 120, 400, 190)
+    gw = d.aws(
+        "Amazon API Gateway<div>REST API</div><div>Cognito authorizer</div>",
+        "api_gateway",
+        INTEGRATION,
+        470,
+        200,
+    )
+    fn = d.aws("AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 690, 200)
+    d.group("03-agentcore: ModelSwapAgentCore", "#01A88D", 420, 360, 400, 200)
     rt = d.aws(
-        "Amazon Bedrock AgentCore Runtime<div>JWT authorizer, turn in Strands Box</div>",
+        "Amazon Bedrock AgentCore Runtime<div>JWT authorizer (Cognito)</div>",
         "bedrock_agentcore",
         AI,
-        580,
-        400,
+        500,
+        420,
     )
-    d.group("Used by both agent stacks", "#C925D1", 880, 40, 300, 580)
-    db = d.aws("Amazon DynamoDB<div>sessions and memory, TTL 30 days</div>", "dynamodb", DATABASE, 1000, 80)
-    bd = d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1000, 280)
-    cw = d.aws("Amazon CloudWatch<div>logs and traces</div>", "cloudwatch_2", MANAGEMENT, 1000, 480)
-    oa = d.brand("OpenAI", "openai", 1270, 182, 60)
-    an = d.brand("Anthropic", "anthropic", 1270, 418, 60)
-    for target, y, flow in ((cf, 110, REQUEST), (cg, 310, AUTH), (gw, 230, REQUEST), (rt, 430, REQUEST)):
-        d.edge(u, target, flow, points=[(120, 330), (120, y)], entry="entryX=0;entryY=0.5;")
-    d.edge(gw, fn, REQUEST)
-    for src, x in ((fn, 835), (rt, 855)):
-        for dst, y in ((db, 110), (bd, 310), (cw, 510)):
+    bx = d.box("Strands Box<div>runs each turn</div>", 680, 425, 110, 50)
+    d.group("Each agent stack uses", "#C925D1", 880, 40, 260, 560)
+    db = d.aws("Amazon DynamoDB<div>its own sessions table, TTL 30 days</div>", "dynamodb", DATABASE, 980, 80)
+    sm = d.aws(
+        "AWS Secrets Manager<div>provider keys (from 01-base)</div>", "secrets_manager", SECURITY, 980, 260
+    )
+    cw = d.aws("Amazon CloudWatch<div>logs and traces</div>", "cloudwatch_2", MANAGEMENT, 980, 440)
+    mp = d.group("Model providers", "#FF8000", 1230, 120, 220, 450)
+    d.brand("OpenAI", "openai", 1310, 170, 60)
+    d.brand("Anthropic", "anthropic", 1310, 310, 60)
+    d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1310, 450)
+    for target, y, flow in ((cf, 120, REQUEST), (cg, 330, AUTH), (gw, 230, REQUEST), (rt, 450, REQUEST)):
+        d.edge(
+            u, target, flow, both=flow is REQUEST, points=[(120, 330), (120, y)], entry="entryX=0;entryY=0.5;"
+        )
+    d.edge(gw, fn, REQUEST, both=True)
+    d.edge(rt, bx, REQUEST, both=True)
+    for src, x, sy in ((fn, 845, 230), (bx, 860, 450)):
+        for dst, y, flow in ((db, 110, STATE), (sm, 290, KEYS), (cw, 470, LOGS)):
             d.edge(
                 src,
                 dst,
-                STATE if dst is not bd else MODEL,
+                flow,
+                both=flow is STATE,
                 exit_="exitX=1;exitY=0.5;",
                 entry="entryX=0;entryY=0.5;",
-                points=[(x, 230 if src is fn else 430), (x, y)],
+                points=[(x, sy), (x, y)],
             )
-    d.edge(fn, oa, MODEL, exit_="exitX=1;exitY=0.2;", entry="entryX=0;entryY=0.5;")
-    d.edge(rt, an, MODEL, exit_="exitX=1;exitY=0.8;", entry="entryX=0;entryY=0.5;")
-    d.legend(100, 690, LEGEND)
+    d.edge(
+        fn,
+        mp,
+        MODEL,
+        exit_="exitX=0.5;exitY=0;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(720, 20), (1340, 20)],
+    )
+    d.edge(
+        bx,
+        mp,
+        MODEL,
+        exit_="exitX=0.5;exitY=1;",
+        entry="entryX=0.5;entryY=1;",
+        points=[(735, 640), (1340, 640)],
+    )
+    d.legend(100, 720, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3], LEGEND[4], LEGEND[5]])
     return d
 
 

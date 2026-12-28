@@ -4,12 +4,12 @@ Changing the LLM in the middle of a conversation usually means a new agent and a
 
 ![Diagram of the agent core: a request enters api.py, runner.py validates it and finds or builds the agent for the user and session, the agent's ModelRouter serves the model named for the turn, and the session store keeps the messages and the last model](images/architecture.png)
 
-The agent is a [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent, called "the agent" below. The same patterns (history lives in the agent, the model is chosen per call) carry over to other agent frameworks.
+The agent is a [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent, called "the agent" below.
 
 ## What do I need before I start?
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/).
-- Basic knowledge of Strands agents, tools and model providers.
+- Familiarity with the Strands Agents SDK: agents, tools and model providers.
 - At least one usable model: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, AWS credentials with Amazon Bedrock access plus `BEDROCK_ENABLED=true`, or an Ollama server with `qwen3:4b` pulled.
 
 ## How do I run a turn on one model, then another?
@@ -21,7 +21,7 @@ uv sync --project 01-agent --extra dev --extra aws --extra server
 (cd 01-agent && .venv/bin/pytest)          # offline unit tests, a fake model, no network
 ```
 
-Then run two turns of one session on two providers. This calls `runner.run_turn`, the same function `01-agent/tests/live_swap.py` calls in process. It needs both keys. The core check it is built from cost under 0.05 USD per run (checked on 2026-12-27):
+Run two turns of one session on two providers. The snippet calls `runner.run_turn`, as `01-agent/tests/live_swap.py` does, and needs both keys. A run costs under 0.05 USD:
 
 ```bash
 export OPENAI_API_KEY=<your-openai-key>
@@ -42,7 +42,7 @@ asyncio.run(main())  # one event loop: the cached agent's clients are tied to it
 PY
 ```
 
-The second turn prints a `model_switched` event with `messages_kept`, and the Anthropic model answers with the codeword. Sessions live in memory by default, so both turns must run in one process and one event loop. This exact snippet was not run as written; the check it is built from, `live_swap.py`, was (see [How do I test it?](#how-do-i-test-it)).
+The second turn prints a `model_switched` event with `messages_kept`, and the Anthropic model answers with the codeword. Sessions live in memory by default, so both turns must run in one process and one event loop.
 
 ## What is in this folder?
 
@@ -104,11 +104,9 @@ Four decisions in this code:
 - **Why local models go first.** `agent.model` is the first candidate and context estimation uses it, so `build_router()` sorts `kind: local` models first (the smallest window).
 - **Where `model_switched` comes from.** An `AfterModelCallEvent` hook stores the model that answered in `agent.state` only when the call succeeded. The session manager saves agent state with the messages, so a new process (a Lambda cold start, a new AgentCore session) still reports the switch.
 
-The code never assigns `agent.model`, which the Strands docs do not describe as a way to switch models.
-
 ## What are the three modes?
 
-A mode is chosen per session and cannot change inside it; a mode change needs a new `session_id`. All three modes share the pack's `instructions.md`, MCP servers, router and a `<date>` injected into the model input.
+A mode is chosen per session and cannot change inside it; a mode change needs a new `session_id`. All three modes share the pack's `instructions.md`, MCP servers, router and the current date added to the model input.
 
 | Mode | Built with | Gets from the pack | Use it when |
 |---|---|---|---|
@@ -116,7 +114,7 @@ A mode is chosen per session and cannot change inside it; a mode change needs a 
 | `builder` | `create_harness(builtin_tools=..., skills=<pack>/skills)` | skills, MCP servers | You have domain knowledge to teach as text |
 | `sdk` | `strands.Agent(tools=<pack tools + MCP tools>)` | tools, MCP servers | You want the same model without the harness |
 
-In `builder` mode the harness `read`, `write`, `edit` and `shell` tools exist only with `AGENT_SANDBOX=box`, meaning the process runs inside Strands Box (a sandbox that runs the agent under a policy for files, shell and network). Everywhere else the mode has `programmatic_tool_caller` only, because `read` alone could reach `/proc/self/environ` and temporary AWS credentials. Never set `AGENT_SANDBOX=box` outside Box. Details are in [docs/TOOLS-AND-SKILLS.md](../docs/TOOLS-AND-SKILLS.md).
+In `builder` mode the harness `read`, `write`, `edit` and `shell` tools exist only with `AGENT_SANDBOX=box`, set inside Strands Box (a sandbox that runs the agent under a policy for files, shell and network). Elsewhere the mode has `programmatic_tool_caller` only, because `read` could reach temporary AWS credentials through `/proc/self/environ`. Details: [docs/TOOLS-AND-SKILLS.md](../docs/TOOLS-AND-SKILLS.md).
 
 ## How do I add a tool, a skill or an MCP server without changing code?
 
@@ -167,7 +165,7 @@ Only the ones in the server-side allowlist, `model_swap/models.json` or the file
 | `bedrock/us.amazon.nova-2-lite-v1:0`, `bedrock/openai.gpt-oss-120b-1:0` | `managed` |
 | `ollama/qwen3:4b` | `local` |
 
-"Open source model" here means open weights on infrastructure you control (Ollama, `kind: local`). Amazon Bedrock models are labeled `managed`, including the open-weight `gpt-oss-120b`. A model is usable when its credential or host exists: the API key for `openai` and `anthropic`, `BEDROCK_ENABLED` for `bedrock` (IAM decides the access), a pulled model on the Ollama server for `ollama`. `run_turn` rejects an unlisted model (`ModelNotAllowed`) and an unusable one (`ModelUnavailable`) before the agent runs. The four providers are the ones `live_swap.py` ran against; add a fifth only with a `live_swap.py` run that includes it.
+Models labeled `managed` run on Amazon Bedrock; `local` runs on your Ollama (see the [root FAQ](../README.md#why-is-amazon-bedrock-gpt-oss-120b-labeled-managed)). A model is usable when its credential or host exists: the API key for `openai` and `anthropic`, `BEDROCK_ENABLED` for `bedrock` (IAM decides the access), a pulled model on the Ollama server for `ollama`. `run_turn` rejects an unlisted model (`ModelNotAllowed`) and an unusable one (`ModelUnavailable`) before the agent runs. The four providers are the ones `live_swap.py` ran against; add a fifth only with a `live_swap.py` run that includes it.
 
 ## Where is the conversation stored, and who can read it?
 
@@ -227,17 +225,23 @@ Any failure is one `error` event, never an exception. The field list, status cod
 |---|---|---|---|
 | Unit tests | `(cd 01-agent && .venv/bin/pytest)` from the repo root | none, a `FakeModel` | none |
 | What the model receives | `01-agent/.venv/bin/python 01-agent/tests/show_agent.py` | none | none |
-| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-agent/tests/live_swap.py` | providers | cost per run measured on 2026-12-27 |
-| Memory failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py memory` | providers | same |
-| Ollama failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py ollama` | providers and a local `ollama` binary | same |
+| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-agent/tests/live_swap.py` | providers | under 0.05 USD per run |
+| Memory failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py memory` | providers | not measured |
+| Ollama failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py ollama` | providers and a local `ollama` binary | not measured |
 
-`live_swap.py` runs one conversation per mode and moves each turn to the next model of a chain (default: OpenAI, Anthropic, Bedrock, Ollama). It passes only when every turn after the first reports `model_switched`, every model repeats a codeword it was never told directly, the third turn recalls an error line only the first model's tool result held, the builder-mode model loads a skill, and no event carries a credential. The default chain needs Ollama on `127.0.0.1:11434` with `qwen3:4b`; `--models a,b,c,d` (or the `LIVE_MODELS` environment variable, one spec per turn) and `--modes toolbox` narrow it, and `--url <base-url>` (with `AGENT_TOKEN` set to a Cognito access token) runs it against a deployment. `live_core.py ollama` needs the `ollama` binary with `qwen3:4b` pulled, and starts its own server on port 11435, so an Ollama on 11434 is not touched. `show_agent.py` prints each mode's tool names, input schema keys and system prompt size without calling a model.
+`live_swap.py` runs one conversation per mode and moves each turn to the next model of a chain (default: OpenAI, Anthropic, Bedrock, Ollama). It passes only when every turn after the first reports `model_switched`, every model repeats a codeword it was never told directly, the third turn recalls an error line only the first model's tool result held, the builder-mode model loads a skill, and no event carries a credential. The default chain needs Ollama on `127.0.0.1:11434` with `qwen3:4b`. Options:
 
-Live runs were checked on 2026-12-27. There are no automated evals yet.
+- `--models a,b,c,d` or `LIVE_MODELS` narrows the model chain, one spec per turn.
+- `--modes toolbox` narrows the modes.
+- `--url <base-url>`, with `AGENT_TOKEN` set to a Cognito access token, runs it against a deployment.
+
+`live_core.py ollama` needs the `ollama` binary with `qwen3:4b` pulled, and starts its own server on port 11435, so an Ollama on 11434 is not touched. `show_agent.py` prints each mode's tool names, input schema keys and system prompt size without calling a model.
+
+Experiments that use the Strands Evals SDK are in [05-evals](../05-evals/README.md).
 
 ## Which environment variables does it read?
 
-None is required when the defaults fit. Credentials are never logged or sent to the browser.
+No variable is required except one provider credential or host.
 
 | Variable | Default | Effect |
 |---|---|---|

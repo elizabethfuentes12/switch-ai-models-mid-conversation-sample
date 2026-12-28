@@ -8,7 +8,7 @@ each mode, how to add your own tool or skill, how the pack travels to each runti
 not verified. The design context is in
 [ARCHITECTURE.md](./ARCHITECTURE.md#1b-tools-and-skills-how-the-pack-reaches-the-agent).
 
-Versions: `strands-agents` 1.71.0 and `strands-harness` 0.8.0 (`pyproject.toml`). Anything that
+Versions: `strands-agents` 1.71.0 and `strands-harness` 0.8.0 (`01-agent/pyproject.toml`). Anything that
 was not run says so.
 
 ## What reaches the model, and how?

@@ -1,6 +1,6 @@
 # OpenTofu Module for the Lambda MicroVMs Deployment
 
-This module creates the sign-in (Amazon Cognito and an Amazon SES sender), the broker (an API Gateway HTTP API and an AWS Lambda function), the DynamoDB table that maps each user to a MicroVM, the MicroVM image, and the page (CloudFront and S3). The design and the security model are in [`../README.md`](../README.md).
+This module deploys the Lambda MicroVMs track of [`../README.md`](../README.md): sign-in, broker, user-to-MicroVM table, MicroVM image and page. The design and the security model are in that README.
 
 ## What does each file create?
 
@@ -8,16 +8,10 @@ This module creates the sign-in (Amazon Cognito and an Amazon SES sender), the b
 |---|---|
 | `versions.tf` | OpenTofu `>= 1.11, < 2`, the AWS provider `~> 6.75` (exact build in `.terraform.lock.hcl`), the S3 backend, default tag `project` |
 | `variables.tf` | Inputs, each with a description and validation. `email_sender` and `image_tag` have no default; `provider_keys` is ephemeral |
-| `main.tf` | Shared names (account, partition, image ARN, page URL) |
-| `auth.tf` | Cognito user pool (Essentials tier, email-code sign-in, admin-created users), managed login, the web and ops app clients; a precondition that waits for the SES sender |
-| `ses.tf` | The SES email identity Cognito sends the codes from |
 | `secrets.tf` | The provider-keys secret and its value as a write-only attribute (`secret_string_wo`), never in the plan or the state |
-| `iam.tf` | Build role, MicroVM execution role, broker role |
 | `image.tf` | The MicroVM image, through a CloudFormation stack (`AWS::Lambda::MicrovmImage`) |
-| `broker.tf` | API Gateway HTTP API with a Cognito JWT authorizer, the broker Lambda, its log group |
-| `storage.tf` | S3 buckets (artifacts, page), DynamoDB table |
 | `web.tf` | CloudFront: the page from S3, and `/mvm/*` sent to the caller's MicroVM by a CloudFront Function; `config.json` |
-| `outputs.tf` | Page URL, broker URL, pool and client ids, image ARN, table and secret names |
+| Other `.tf` files | Named for what they create: `auth` (Cognito), `ses`, `iam`, `broker`, `storage`, `outputs` |
 | `backend.example.hcl` | Shape of `backend.hcl` (gitignored), which `../scripts/state-bucket.sh` writes |
 
 ## Where is the state?
@@ -55,15 +49,15 @@ tofu apply -var publish_web=true
 tofu output -raw web_url
 ```
 
-To write new provider keys, export them and raise the version: `tofu apply -var provider_keys_version=2`. Write-only values are never compared, so the version number is what tells OpenTofu to send them again.
+`TF_VAR_provider_keys` is required on every plan, apply and destroy, but OpenTofu sends it only when `provider_keys_version` changes. To write new provider keys, export them and raise the version: `tofu apply -var provider_keys_version=2`. Write-only values are never compared, so the version number is what tells OpenTofu to send them again.
 
-## Checks before a change
+## What do I check before a change?
 
 ```bash
 tofu fmt -check && tofu validate
-tofu plan -var publish_web=true      # with the TF_VAR_* above; no "must be replaced" on the SES identity or the pool
+tofu plan -var publish_web=true      # no "must be replaced" on the SES identity or the Cognito pool
 ```
 
 ## How do I remove it?
 
-The steps are in [`../README.md`](../README.md#how-do-i-remove-it). The state bucket stays; delete it by hand when nothing else uses it.
+The steps are in [`../README.md`](../README.md#how-do-i-remove-the-microvm-deployment). The state bucket stays; delete it by hand when nothing else uses it.

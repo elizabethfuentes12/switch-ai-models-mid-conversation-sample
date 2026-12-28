@@ -32,7 +32,7 @@ bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/bu
 - Deploy order: `01-base`, `set-provider-keys.py`, `create-test-user.py`, build, `02-lambda`, build `--agentcore`, `03-agentcore`, `deploy-ui.sh lambda|agentcore`.
 - Destroy order: `03-agentcore`, `02-lambda`, `01-base` (`cdk destroy -f` in each folder).
 - `OTEL_LAYER_ARN` is required by every `cdk` command in `02-lambda`, `destroy` included (`lambda_stack.py` exits without it). Take it from the AWS page linked in `lambda_stack.py`.
-- Offline tests run from the repo root (`pytest`); live checks (`scripts/cold-start-check.py`, `agentcore-session-check.py`, `check-logs.py`, `../01-agent/tests/live_swap.py --url`) call real AWS and models.
+- Offline tests: `(cd 01-agent && .venv/bin/pytest)` from the repo root; live checks (`scripts/cold-start-check.py`, `agentcore-session-check.py`, `check-logs.py`, `../01-agent/tests/live_swap.py --url`) call real AWS and models.
 
 ## Key files
 

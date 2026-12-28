@@ -31,7 +31,7 @@ change-model-same-context-sample/
 │                          diagram), demo/ (GIFs and videos for the README), logos/
 │
 ├── 01-agent/              the agent, shared by every other folder
-│   ├── pyproject.toml, uv.lock   the Python package and the pinned dependencies of every Python folder
+│   ├── pyproject.toml, uv.lock   the Python package and pinned dependencies (04-aws has its own requirements.txt)
 │   ├── model_swap/        registry, secrets, state, runner, api, agent, telemetry (Python package)
 │   ├── packs/coding/      default pack: instructions.md, tools/, skills/, mcp.json; not part of the wheel
 │   ├── packs/travel/      second example pack (no mcp.json)
@@ -47,7 +47,7 @@ change-model-same-context-sample/
 │   ├── microvm/           what runs inside each MicroVM: Dockerfile, main.py (lifecycle hooks), start.sh
 │   ├── broker/            handler.py: Lambda behind an API Gateway HTTP API that runs one MicroVM per user
 │   ├── opentofu/   OpenTofu: Cognito, SES, broker, MicroVM image, CloudFront + S3 for the UI
-│   ├── scripts/           package.sh, deploy-microvm.sh, check-denials.sh, users.sh
+│   ├── scripts/           state-bucket.sh, package.sh, deploy-microvm.sh, check-denials.sh, users.sh
 │   └── images/            diagram of the track
 │
 ├── 04-aws/                AWS services with the CDK
@@ -335,7 +335,7 @@ One function reads credentials in a fixed order (`01-agent/model_swap/secrets.py
 | Source | Target | Source of the practice |
 |---|---|---|
 | Environment (a local `.env` is passed with `uvicorn --env-file .env`, or exported by the shell) | local development | conventional; `.env` is git-ignored |
-| Secrets Manager | Lambda, AgentCore | the AWS answer for secrets; read once per process, as AWS recommends caching secrets ([caching](https://docs.aws.amazon.com/secretsmanager/latest/userguide/retrieving-secrets_cache-python.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), with an IAM policy that allows `GetSecretValue` on one secret ARN; never in function environment variables |
+| Secrets Manager | Lambda, AgentCore, Lambda MicroVMs | the AWS answer for secrets; read once per process, as AWS recommends caching secrets ([caching](https://docs.aws.amazon.com/secretsmanager/latest/userguide/retrieving-secrets_cache-python.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), with an IAM policy that allows `GetSecretValue` on one secret ARN; never in function environment variables |
 | Strands Box | AgentCore | Box keeps the real key outside the process: the agent sees a placeholder and Box injects the key when the request leaves for an allowed host ([credentials](https://strandsagents.com/docs/user-guide/box/how-box-works/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) |
 
 The browser receives only `{provider: available}` booleans. `redact` masks resolved credentials and
@@ -357,6 +357,7 @@ flowchart LR
     BR -->|sign in, Cognito token| COG[Cognito<br/>admin-created users, email code]
     BR -->|get my MicroVM| BRK[Broker Lambda<br/>API Gateway HTTP API, JWT authorizer]
     BRK -->|RunMicrovm per user| MV
+    BRK -.->|endpoint + 30-min token| BR
     BRK --> DDB[(DynamoDB<br/>user to MicroVM)]
     BR -->|POST /mvm/id/invocations, MicroVM token| CF
     CF -->|CloudFront Function: id to MicroVM host| MV
@@ -364,6 +365,8 @@ flowchart LR
         APP[FastAPI + agent] --> OL[Ollama qwen3:4b<br/>loopback]
         APP --> DISK[(session and memory files on the MicroVM disk)]
     end
+    APP --> SM[Secrets Manager: provider keys]
+    APP --> PROV[OpenAI, Anthropic, Amazon Bedrock]
 ```
 
 | Piece | Why | Source | Built |
