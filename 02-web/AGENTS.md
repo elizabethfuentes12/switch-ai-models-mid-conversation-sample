@@ -58,7 +58,7 @@ There is no build or lint step for the page. Check changes by loading it in a br
 
 ## State
 
-- The page runs against the local server with the three modes (`05-evals/runs/2026-12-24-web-local.md`), with sign-in checked against a stub identity provider.
-- The MicroVM email-code sign-in was checked by script (`05-evals/runs/2026-12-28-microvm-signin-modes.md`).
+- The page runs against the local server with the three modes (checked on 2026-12-24), with sign-in checked against a stub identity provider.
+- The MicroVM email-code sign-in was checked by script (checked on 2026-12-28).
 
 Not verified: a browser sign-in against Cognito (including the broker flow); an automated browser test of the XSS check.

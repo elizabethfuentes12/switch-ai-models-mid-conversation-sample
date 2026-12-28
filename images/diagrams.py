@@ -203,14 +203,25 @@ def overview() -> Diagram:
     d = Diagram("overview")
     rows = [60, 200, 340, 480]  # icon tops; centres at +30, labels below
     you = d.user("You<div>(browser or script)</div>", 0, 300)
-    d.group("Where the agent runs", "#147EBA", 100, 10, 340, 600)
+    # Open source first: the same container image runs on a laptop, Kubernetes, Podman or any OCI platform.
+    d.group("Open source: runs anywhere", "#7AA116", 170, 10, 270, 290)
+    d.group("AWS (AWS CDK)", "#147EBA", 170, 320, 270, 290)
     hosts = [
-        d.brand("Laptop<div>FastAPI + uvicorn</div>", "fastapi", 240, rows[0]),
-        d.aws("AWS Lambda<div>behind Amazon API Gateway</div>", "lambda", COMPUTE, 240, rows[1]),
-        d.aws(
-            "Amazon Bedrock AgentCore<div>Runtime + Strands Box</div>", "bedrock_agentcore", AI, 240, rows[2]
+        d.brand("Laptop<div>FastAPI + uvicorn</div>", "fastapi", 240, rows[0] - 20),
+        d.brand(
+            "Container image (OCI)<div>FastAPI + agent + Ollama</div><div>any container platform;</div><div>here: AWS Lambda MicroVMs</div>",
+            "opencontainersinitiative",
+            240,
+            rows[1] - 50,
         ),
-        d.aws("AWS Lambda MicroVMs<div>one per user, Ollama inside</div>", "lambda", COMPUTE, 240, rows[3]),
+        d.aws("AWS Lambda<div>behind Amazon API Gateway</div>", "lambda", COMPUTE, 240, rows[2] + 20),
+        d.aws(
+            "Amazon Bedrock AgentCore<div>Runtime + Strands Box</div>",
+            "bedrock_agentcore",
+            AI,
+            240,
+            rows[3] + 20,
+        ),
     ]
     box = d.box("", 500, 10, 260, 600)
     d.brand(
@@ -228,13 +239,14 @@ def overview() -> Diagram:
         d.brand("Ollama<div>open weights you host</div>", "ollama", 940, rows[3]),
     ]
     store = d.aws(
-        "The conversation, per user<div>Amazon DynamoDB, a file or memory</div>",
+        "The conversation, per user<div>a file (open source) or Amazon DynamoDB (AWS)</div>",
         "dynamodb",
         DATABASE,
         600,
         670,
     )
-    for h, y in zip(hosts, rows):
+    host_rows = [rows[0] - 20, rows[1] - 50, rows[2] + 20, rows[3] + 20]
+    for h, y in zip(hosts, host_rows):
         d.edge(you, h, REQUEST, points=[(150, 330), (150, y + 30)], entry="entryX=0;entryY=0.5;")
         d.edge(
             h, box, REQUEST, exit_="exitX=1;exitY=0.5;", entry=f"entryX=0;entryY={(y + 30 - 10) / 600:.4f};"

@@ -25,7 +25,7 @@ The same patterns (one static page, one HTTP contract, a JSON config file per de
 | Mode list | Toolbox, Builder, SDK agent. A mode change starts a new session id, as [docs/API.md](../docs/API.md) requires. |
 | Model list | Filled from `{"action":"models"}`. Unavailable models are disabled. |
 
-Model text goes into the page only through `textContent`. A small markdown subset (paragraphs, lists, headings as bold, code fences, `code`, `**bold**`) is built from DOM nodes, so HTML in an answer is shown as text. `app.js` has no `innerHTML`, `eval` or `document.write`. The browser run checked this by hand with a stubbed answer containing `<img onerror>` ([evidence](../05-evals/runs/2026-12-24-web-local.md)); no automated browser test of it exists.
+Model text goes into the page only through `textContent`. A small markdown subset (paragraphs, lists, headings as bold, code fences, `code`, `**bold**`) is built from DOM nodes, so HTML in an answer is shown as text. `app.js` has no `innerHTML`, `eval` or `document.write`. The browser run checked this by hand with a stubbed answer containing `<img onerror>` (checked on 2026-12-24); no automated browser test of it exists.
 
 ## How do I run it on my laptop?
 
@@ -120,7 +120,7 @@ The access token lives in `sessionStorage`. It stays for this tab, survives a re
 
 On the MicroVM deployment (AWS Lambda MicroVMs) the access token goes to the broker, which returns a 30-minute MicroVM token for port 8080. The page keeps that token in memory only and asks again a minute before it expires, or when the MicroVM answers 403, 404 or 502.
 
-Verification status: the flow was tested against a local stub identity provider (it checked `S256(code_verifier) == code_challenge`, no client secret, and the `Authorization` header on API calls). A browser sign-in against Cognito is not verified. The MicroVM email-code sign-in was checked by script ([05-evals/runs/2026-12-28-microvm-signin-modes.md](../05-evals/runs/2026-12-28-microvm-signin-modes.md)).
+Verification status: the flow was tested against a local stub identity provider (it checked `S256(code_verifier) == code_challenge`, no client secret, and the `Authorization` header on API calls). A browser sign-in against Cognito is not verified. The MicroVM email-code sign-in was checked by script (checked on 2026-12-28).
 
 ## How does the page talk to the API?
 
@@ -133,7 +133,7 @@ Verification status: the flow was tested against a local stub identity provider 
 
 The events are the ones in [docs/API.md](../docs/API.md): `models`, `agent`, `model_switched`, `text`, `tool_use`, `tool_result`, `result`, `metrics`, `error`. The page ignores any other `type`.
 
-The page was checked in Chrome against the local server with live models in the three modes ([05-evals/runs/2026-12-24-web-local.md](../05-evals/runs/2026-12-24-web-local.md)). That run predates the OIDC discovery sign-in and the MicroVM broker code, which have no browser run.
+The page was checked in Chrome against the local server with live models in the three modes (checked on 2026-12-24). That run predates the OIDC discovery sign-in and the MicroVM broker code, which have no browser run.
 
 ## Why is `connect-src` a list of AWS domains?
 

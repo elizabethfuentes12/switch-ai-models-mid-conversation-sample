@@ -125,9 +125,9 @@ folder and sets `AGENT_PACK_DIR`.
 | Where | How the pack gets there | Status |
 |---|---|---|
 | Local Python | nothing; default `01-agent/packs/coding` | run |
-| Lambda zip | `build-lambda-zip.sh` copies `pack_dir()` to `pack/` in the zip; the stack sets `AGENT_PACK_DIR=/var/task/pack` | run: deployed and tested live on 2026-12-27 ([evidence](../05-evals/runs/2026-12-27-all-tracks.md)) |
+| Lambda zip | `build-lambda-zip.sh` copies `pack_dir()` to `pack/` in the zip; the stack sets `AGENT_PACK_DIR=/var/task/pack` | run: deployed and tested live on 2026-12-27 (checked on 2026-12-27) |
 | AgentCore Runtime | same script with `--agentcore`; `entrypoint.py` defaults `AGENT_PACK_DIR` to `pack/` next to it | run: same 2026-12-27 evidence |
-| Lambda MicroVM | copied into the MicroVM image (`03-open-source/microvm/Dockerfile`, `AGENT_PACK_DIR=/app/pack`) | image built and a switch inside one MicroVM run on 2026-12-27 ([evidence](../05-evals/runs/2026-12-27-all-tracks.md)) |
+| Lambda MicroVM | copied into the MicroVM image (`03-open-source/microvm/Dockerfile`, `AGENT_PACK_DIR=/app/pack`) | image built and a switch inside one MicroVM run on 2026-12-27 (checked on 2026-12-27) |
 
 Zip limits (read from the AWS pages, not re-measured for this build): Lambda direct upload 50 MB
 zipped and 250 MB unzipped including layers ([quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el));
@@ -191,17 +191,8 @@ trigger words in `description`, because the model decides from it alone.
 - **Skill use depends on the model.** In the three runs of 2026-12-27 with the coding pack in
   builder mode, the first model loaded the skill in 2 of 3 runs; OpenAI called `programmatic_tool_caller`
   instead in the other
-  ([evidence](../05-evals/runs/2026-12-27-core-local.md)). Small sample, one prompt.
+  (checked on 2026-12-27). Small sample, one prompt.
 - Skills trigger on `description`; a vague one is the usual cause of a skill that never loads.
 - Earlier trigger-rate tables on `gpt-4.1*` and `gpt-5.1` were removed: those models are not in the
   allowlist and no evidence file holds them.
 
-## What was not verified?
-
-| Item | Why |
-|---|---|
-| The `season` example above | written as a sketch, not run |
-| `background_tasks=False` | documented parameter, effect not measured |
-| Zipped size of the current Lambda and AgentCore builds against the limits | not measured |
-| `<available_skills>` content with the current packs | `show_agent.py` is offline; no recent live print |
-| Skill trigger rates beyond the 2026-12-27 runs | small sample, one prompt |

@@ -777,6 +777,18 @@ wheels = [
 ]
 
 [[package]]
+name = "markdown-it-py"
+version = "4.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mdurl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d6/42/7307c420a8571c10f5a10ecc9f5cccbb433093f4ba69e03f32efb09e05e6/markdown_it_py-4.4.0.tar.gz", hash = "sha256:fd3818d620986c906b06e15cd8d2013a55fe58c948ce1fe6f2ebf926145a0503", size = 266697, upload-time = "2026-12-16T14:30:19.294Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", hash = "sha256:54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", size = 100181, upload-time = "2026-12-16T14:30:17.97Z" },
+]
+
+[[package]]
 name = "mcp"
 version = "1.30.0"
 source = { registry = "https://pypi.org/simple" }
@@ -802,6 +814,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mdurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
+]
+
+[[package]]
 name = "model-swap"
 version = "0.1.0"
 source = { editable = "." }
@@ -823,6 +844,9 @@ dev = [
     { name = "python-dotenv" },
     { name = "ruff" },
 ]
+evals = [
+    { name = "strands-agents-evals" },
+]
 server = [
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
@@ -839,11 +863,12 @@ requires-dist = [
     { name = "python-dotenv", marker = "extra == 'dev'", specifier = "==1.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.8" },
     { name = "strands-agents", extras = ["otel", "cost-estimator"], specifier = "==1.71.0" },
+    { name = "strands-agents-evals", marker = "extra == 'evals'", specifier = "==1.14.0" },
     { name = "strands-dynamodb-storage", marker = "extra == 'aws'", specifier = "==0.3.0" },
     { name = "strands-harness", extras = ["openai", "anthropic", "ollama"], specifier = "==0.8.0" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'server'", specifier = "==0.58.0" },
 ]
-provides-extras = ["server", "aws", "dev"]
+provides-extras = ["server", "aws", "dev", "evals"]
 
 [[package]]
 name = "ollama"
@@ -1478,6 +1503,19 @@ wheels = [
 ]
 
 [[package]]
+name = "rich"
+version = "15.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markdown-it-py" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
+]
+
+[[package]]
 name = "rpds-py"
 version = "2026.9.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1673,6 +1711,27 @@ otel = [
 ]
 
 [[package]]
+name = "strands-agents-evals"
+version = "1.14.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "boto3" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation-threading" },
+    { name = "opentelemetry-sdk" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "strands-agents" },
+    { name = "tenacity" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d1/d8/837cf5b19b3630ce14286e15def2754761a3f447ff7ee4bf1a5f949e41c9/strands_agents_evals-1.14.0.tar.gz", hash = "sha256:b4b366023e35d981bcb82c428305b6775d7a0e120ad9080b95ce8043fae1e275", size = 1789331, upload-time = "2026-12-16T15:53:56.137Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/49/8b/cd2e7583c6df252f32845bbc9e8aeafad79782df7b1d0ca879388cfd48ef/strands_agents_evals-1.14.0-py3-none-any.whl", hash = "sha256:a0b1d938f6e3f6b0f7681a007bfa188be5a1642050f0f3aa7741548e38979bba", size = 1099247, upload-time = "2026-12-16T15:53:54.218Z" },
+]
+
+[[package]]
 name = "strands-dynamodb-storage"
 version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1714,6 +1773,15 @@ ollama = [
 openai = [
     { name = "openai" },
     { name = "strands-agents", extra = ["openai"] },
+]
+
+[[package]]
+name = "tenacity"
+version = "9.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/9e/497c1c8ebe5a5b5d1d4a7511aea22c0bb1a97e3170d98abdef0e1b34265a/tenacity-9.2.1.tar.gz", hash = "sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839", size = 58261, upload-time = "2026-10-07T12:13:01.633Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl", hash = "sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e", size = 32310, upload-time = "2026-10-07T12:13:00.102Z" },
 ]
 
 [[package]]

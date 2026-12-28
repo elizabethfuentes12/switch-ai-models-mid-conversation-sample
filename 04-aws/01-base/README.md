@@ -61,7 +61,7 @@ OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.
 
 - Other stacks import the exports, so `cdk destroy` of this stack fails while `ModelSwapLambda` or `ModelSwapAgentCore` exist.
 - The Cognito domain prefix is built from the stack id; a re-created stack gets a new prefix and a new URL.
-- Not verified: the headers above on the deployed CloudFront distribution, and browser sign-in through the managed login. See the [evidence](../../05-evals/runs/2026-12-27-all-tracks.md).
+- Not verified: the headers above on the deployed CloudFront distribution, and browser sign-in through the managed login. Checked on 2026-12-27.
 
 ## Troubleshooting
 

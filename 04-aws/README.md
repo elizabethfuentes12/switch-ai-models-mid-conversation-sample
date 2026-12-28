@@ -60,7 +60,7 @@ Set those variables before building to ship another pack.
 | Lambda | 124 MB | 250 MB unzipped including the layer (CDK uploads through S3) |
 | AgentCore, with Strands Box | 251 MB | 750 MB unzipped, 250 MB zipped ([direct code deployment](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-common-issues.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) |
 
-Sizes are for the `coding` pack. Zipped sizes of an earlier build are in [`2026-12-24-aws-coding.md`](../05-evals/runs/2026-12-24-aws-coding.md); the zipped size of the AgentCore package with Box was not measured. Strands Box is a sandbox that runs the agent under a policy for files, shell and network; how `build-lambda-zip.sh --agentcore` fetches it is in [`03-agentcore`](./03-agentcore/#how-do-i-deploy-and-destroy-it).
+Sizes are for the `coding` pack. Zipped sizes of an earlier build were measured on 2026-12-24; the zipped size of the AgentCore package with Box was not measured. Strands Box is a sandbox that runs the agent under a policy for files, shell and network; how `build-lambda-zip.sh --agentcore` fetches it is in [`03-agentcore`](./03-agentcore/#how-do-i-deploy-and-destroy-it).
 
 ### How do I publish the UI again?
 
@@ -126,7 +126,7 @@ Every call needs a Cognito access token (JWT, JSON Web Token). Nothing in this t
 
 ## How does memory work?
 
-Each user gets a long-term memory store `user-<sub>` in the sessions table, next to the conversations under `sessions/<sub>/`. Items expire 30 days after their last write (`STATE_TTL_DAYS=30`, TTL (time to live) attribute `expireAt`). Set `MEMORY_STORE=none` on the function or runtime to turn memory off; only the history is then stored. Per-user memory ran locally with file storage only ([`2026-12-27-core-local.md`](../05-evals/runs/2026-12-27-core-local.md)). It was not run on AWS.
+Each user gets a long-term memory store `user-<sub>` in the sessions table, next to the conversations under `sessions/<sub>/`. Items expire 30 days after their last write (`STATE_TTL_DAYS=30`, TTL (time to live) attribute `expireAt`). Set `MEMORY_STORE=none` on the function or runtime to turn memory off; only the history is then stored. Per-user memory ran locally with file storage only (checked on 2026-12-27). It was not run on AWS.
 
 ## Which environment variables do the stacks set?
 
@@ -143,29 +143,6 @@ Each user gets a long-term memory store `user-<sub>` in the sessions table, next
 | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` | `botocore` | `botocore` | Keeps the role's temporary access key id out of spans. |
 | Stack-specific | `ALLOWED_ORIGIN`, `AGENT_PACK_DIR`, OpenTelemetry settings | `BOX=on`, `OTEL_SERVICE_NAME` | See each stack README. |
 
-## What was verified live?
-
-Both compute stacks, the base stack and the UI were deployed to `us-east-1` on 2026-12-27 and checked with live model calls. Evidence: [`05-evals/runs/2026-12-27-all-tracks.md`](../05-evals/runs/2026-12-27-all-tracks.md).
-
-| Target | Check | Result |
-|--------|-------|--------|
-| Lambda | no token | 401 |
-| Lambda | `live_swap.py --url`, toolbox, builder and sdk modes, OpenAI, Anthropic, Bedrock Nova and gpt-oss-120b | context kept across every switch (after two fixes found by these runs, see the evidence file) |
-| Lambda | `cold-start-check.py` | history survived a new execution environment |
-| AgentCore (Box on) | no token | 401 |
-| AgentCore | `live_swap.py --url`, three modes | context kept; builder mode used `shell` inside Box |
-| AgentCore | `agentcore-session-check.py` | history survived a new runtime session (`model_switched`, 2 messages kept) |
-| Lambda and AgentCore | `check-logs.py`, last 120 minutes | 0 credential hits in the Lambda and AgentCore log groups (the count per stack was not recorded). |
-
-The runs exposed one defect: the SDK tool executor overwrites `invocation_state["model"]`, so every turn with a tool call failed until the sample used the key `model_spec`. Both packages were rebuilt and redeployed after the fix.
-
-Not verified:
-
-- Browser sign-in against the Cognito managed login with the current UI (`browser-check.py` needs Playwright, which was not installed for the run).
-- The 25 s cancel on Lambda (a turn that would pass the 29 s API Gateway limit ends as `cancelled`): not tested live.
-- Box cancellation, timeout and forced-termination cleanup.
-- The CloudFront response headers on the deployed UI, and DynamoDB memory on AWS.
-
 ## What does it cost to run?
 
 It is pay per use. These are estimates from list prices, not a bill.
@@ -177,7 +154,7 @@ It is pay per use. These are estimates from list prices, not a bill.
 | CloudFront, Cognito (one user), S3, DynamoDB on demand | inside their free tiers at this volume |
 | Box on AgentCore | no idle cost; adds time per request and spans in CloudWatch `aws/spans` ([overhead](./03-agentcore/#how-does-strands-box-run-inside-agentcore)) |
 
-Measured model cost of the full three-mode run (12 turns): 0.034808 USD on AgentCore and 0.034927 USD on Lambda ([evidence](../05-evals/runs/2026-12-24-aws-coding.md)).
+Measured model cost of the full three-mode run (12 turns): 0.034808 USD on AgentCore and 0.034927 USD on Lambda (checked on 2026-12-24).
 
 Official prices: [Lambda](https://aws.amazon.com/lambda/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [API Gateway](https://aws.amazon.com/api-gateway/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [AgentCore](https://aws.amazon.com/bedrock/agentcore/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [DynamoDB on demand](https://aws.amazon.com/dynamodb/pricing/on-demand/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [CloudFront](https://aws.amazon.com/cloudfront/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Cognito](https://aws.amazon.com/cognito/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
 

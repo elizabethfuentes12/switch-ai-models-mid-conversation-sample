@@ -196,7 +196,7 @@ def _ollama(info: ModelInfo) -> Model:  # Ollama has no prompt caching
 
     # Ollama's default context is 4k tokens on hosts with less than 24 GiB of VRAM
     # (https://docs.ollama.com/context-length); a longer prompt is cut from the front, so the system prompt
-    # and the first turns vanish without an error (seen in its log, 05-evals/runs/2026-12-24-local-coding.md).
+    # and the first turns vanish without an error (seen in its log on 2026-12-24).
     # num_ctx sets the window per request (``options`` of OllamaModel) and becomes the model's context
     # window limit, so context management acts before Ollama cuts.
     num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))

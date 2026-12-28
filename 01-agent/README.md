@@ -21,7 +21,7 @@ uv sync --extra dev --extra aws --extra server
 .venv/bin/pytest          # offline unit tests, a fake model, no network
 ```
 
-Then run two turns of one session on two providers. This calls `runner.run_turn`, the same function `01-agent/tests/live_swap.py` calls in process. It needs both keys. The core check it is built from cost under 0.05 USD per run ([evidence](../05-evals/runs/2026-12-27-core-local.md)):
+Then run two turns of one session on two providers. This calls `runner.run_turn`, the same function `01-agent/tests/live_swap.py` calls in process. It needs both keys. The core check it is built from cost under 0.05 USD per run (checked on 2026-12-27):
 
 ```bash
 export OPENAI_API_KEY=<your-openai-key>
@@ -227,13 +227,13 @@ Any failure is one `error` event, never an exception. The field list, status cod
 |---|---|---|---|
 | Unit tests | `.venv/bin/pytest` from the repo root | none, a `FakeModel` | none |
 | What the model receives | `.venv/bin/python 01-agent/tests/show_agent.py` | none | none |
-| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py` | providers | cost per run in the [evidence](../05-evals/runs/2026-12-27-core-local.md) |
+| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py` | providers | cost per run measured on 2026-12-27 |
 | Memory failure modes | `.venv/bin/python 01-agent/tests/live_core.py memory` | providers | same |
 | Ollama failure modes | `.venv/bin/python 01-agent/tests/live_core.py ollama` | providers and a local `ollama` binary | same |
 
 `live_swap.py` runs one conversation per mode and moves each turn to the next model of a chain (default: OpenAI, Anthropic, Bedrock, Ollama). It passes only when every turn after the first reports `model_switched`, every model repeats a codeword it was never told directly, the third turn recalls an error line only the first model's tool result held, the builder-mode model loads a skill, and no event carries a credential. The default chain needs Ollama on `127.0.0.1:11434` with `qwen3:4b`; `--models a,b,c,d` (or the `LIVE_MODELS` environment variable, one spec per turn) and `--modes toolbox` narrow it, and `--url <base-url>` (with `AGENT_TOKEN` set to a Cognito access token) runs it against a deployment. `live_core.py ollama` needs the `ollama` binary with `qwen3:4b` pulled, and starts its own server on port 11435, so an Ollama on 11434 is not touched. `show_agent.py` prints each mode's tool names, input schema keys and system prompt size without calling a model.
 
-Evidence from live runs is in [05-evals/runs/2026-12-27-core-local.md](../05-evals/runs/2026-12-27-core-local.md) and [05-evals/runs/2026-12-27-all-tracks.md](../05-evals/runs/2026-12-27-all-tracks.md). There are no automated evals yet.
+Live runs were checked on 2026-12-27. There are no automated evals yet.
 
 ## Which environment variables does it read?
 

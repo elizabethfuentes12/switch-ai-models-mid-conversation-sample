@@ -48,7 +48,7 @@ bash 04-aws/scripts/deploy-ui.sh lambda
 (cd 04-aws/02-lambda && cdk destroy -f)
 ```
 
-Test it with the commands in [`../README.md`](../README.md#how-do-i-test-a-deployment). The live checks are listed in [`../README.md`](../README.md#what-was-verified-live).
+Test it with the commands in [`../README.md`](../README.md#how-do-i-test-a-deployment).
 
 ## How does a request flow?
 

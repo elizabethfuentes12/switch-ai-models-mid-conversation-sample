@@ -52,3 +52,6 @@ build/
 
 # The owner's local work list; not published.
 PLAN.md
+
+# Records of live runs: local only, not published.
+.runs/

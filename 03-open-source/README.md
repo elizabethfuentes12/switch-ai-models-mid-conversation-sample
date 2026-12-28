@@ -1,10 +1,19 @@
-# Run Ollama in a Per-User AWS Lambda MicroVM (OpenTofu)
+# Open-Source Agent Stack: Strands Agents, FastAPI and Ollama in One Container
 
-Open-weights inference and OpenAI, Anthropic and Amazon Bedrock models need one shared conversation, and each user needs an isolated VM for it. This folder gives every signed-in user an AWS Lambda MicroVM that runs a Strands Agents harness agent (called "the agent" below) next to an Ollama server with `qwen3:4b`, built with OpenTofu, with passwordless sign-in by emailed code.
+This folder is the open-source version of the sample: a Strands Agents harness agent (called "the agent" below) behind FastAPI, next to an Ollama server with the open-weights model `qwen3:4b`, in one container image. Every part is open source: Strands Agents, FastAPI, Ollama, the Model Context Protocol (MCP) servers of the pack, OpenTelemetry and OpenTofu. The same conversation moves between OpenAI, Anthropic, Amazon Bedrock and the local Ollama model.
+
+## Where can I run it?
+
+| Option | What runs | In this folder |
+|---|---|---|
+| Your laptop | `server/app.py` with uvicorn | [How do I run it on a laptop?](#how-do-i-run-the-agent-on-a-laptop) |
+| Any container platform (Kubernetes, Podman, Docker Compose, a managed container service) | the agent container plus Ollama as a second container or sidecar | [Can it run on another container platform?](#can-it-run-on-another-container-platform), not tested |
+| AWS Lambda MicroVMs, one per signed-in user | the image of `microvm/`, deployed with OpenTofu, with Cognito sign-in and a broker | the rest of this README |
+
+The included deployment gives each user an isolated MicroVM with the model kept in memory:
 
 ![Architecture of the MicroVM deployment: the browser loads the page from Amazon CloudFront and S3, signs in with Amazon Cognito (email code sent by Amazon SES), asks the broker Lambda behind an API Gateway HTTP API for its MicroVM, then talks through CloudFront `/mvm/*` to FastAPI, the Strands agent and Ollama inside that MicroVM, which calls OpenAI, Anthropic and Amazon Bedrock](images/architecture.png)
 
-This is the "open-source" track because every part of the app stack is open source: Strands Agents, FastAPI, Ollama, the Model Context Protocol (MCP) servers of the pack, OpenTelemetry and OpenTofu. The app stack is not tied to AWS. It runs in any container platform that can run an OCI image (see [Can it run on another container platform?](#can-it-run-on-another-container-platform)). This folder deploys it on [AWS Lambda MicroVMs](https://docs.aws.amazon.com/lambda/latest/dg/microvms-images.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), which give each user an isolated VM with the model kept in memory. Below, "MicroVM" means one AWS Lambda MicroVM.
 
 ## What is in this folder?
 
@@ -39,19 +48,7 @@ uvicorn --app-dir server app:app --host 0.0.0.0 --port 8080
 
 Not verified: this repository has run the app stack only on a laptop and inside Lambda MicroVMs (the MicroVM image is an OCI image built from `microvm/Dockerfile`). No other container platform has been tested.
 
-## What has been verified?
-
-| Check | Result | Evidence |
-|---|---|---|
-| Image build | Builds in about 9 minutes | [`all-tracks`](../05-evals/runs/2026-12-27-all-tracks.md) |
-| Denial checks | 7 of 7 pass, also after the sign-in change | [`microvm-signin-modes`](../05-evals/runs/2026-12-28-microvm-signin-modes.md) |
-| Model switch in one MicroVM | OpenAI, then Anthropic, then `ollama/qwen3:4b`, context kept, in toolbox, builder and sdk modes | [`microvm-signin-modes`](../05-evals/runs/2026-12-28-microvm-signin-modes.md) |
-| `ollama/qwen3:4b` turn latency | 23 to 40 s in the MicroVM | [`microvm-signin-modes`](../05-evals/runs/2026-12-28-microvm-signin-modes.md) |
-| Email-code sign-in | Pool settings and a user with no password checked by script | [`microvm-signin-modes`](../05-evals/runs/2026-12-28-microvm-signin-modes.md) |
-
-Not verified: a scripted `live_swap.py --url` run against a MicroVM endpoint, a browser sign-in with a received code (done by hand only), SES sandbox behavior for recipients, and regions other than `us-east-1`.
-
-## What are the prerequisites?
+## What does the Lambda MicroVMs deployment need?
 
 - An AWS account and a CLI profile with rights to create Lambda, IAM, Cognito, SES, API Gateway, DynamoDB, CloudFront, S3, Secrets Manager and CloudFormation resources. Export it as `AWS_PROFILE`.
 - Lambda MicroVMs in `us-east-1`, the only region verified. `variables.tf` defaults `region` to `us-east-1`, and `deploy-microvm.sh` passes `AWS_REGION` on as `TF_VAR_region`; other regions are not verified.
@@ -60,7 +57,7 @@ Not verified: a scripted `live_swap.py --url` run against a MicroVM endpoint, a 
 - An OpenAI key and an Anthropic key. Bedrock models need no key: the MicroVM's execution role may call `amazon.nova-2-lite-v1:0` and `openai.gpt-oss-120b-1:0`.
 - No Docker or Podman. Lambda builds the image in AWS from a zip.
 
-## How do I deploy it?
+## How do I deploy it on Lambda MicroVMs?
 
 One script runs the whole order. It prints no key and masks 12-digit numbers.
 

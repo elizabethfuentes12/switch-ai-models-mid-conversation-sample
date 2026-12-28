@@ -6,8 +6,7 @@ nothing. This file lists what exists, why, where the documentation says so, and 
 deliberately **not** built.
 
 Sources are linked inline. "Strands docs" is <https://strandsagents.com?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el>, "AgentCore docs" is
-the Amazon Bedrock AgentCore Developer Guide. Claims about what ran point to a file in
-[05-evals/runs/](../05-evals/runs/); a statement without one was not run and says so.
+the Amazon Bedrock AgentCore Developer Guide. Claims about what ran give the date of the check; a statement without a date was not run and says so.
 
 ![A user (browser or script) reaches one Strands Agents harness agent through four hosts: a laptop with FastAPI and uvicorn, AWS Lambda behind Amazon API Gateway, Amazon Bedrock AgentCore Runtime with Strands Box, and AWS Lambda MicroVMs with one MicroVM per user and Ollama inside. The agent calls OpenAI, Anthropic, Amazon Bedrock (Nova, gpt-oss-120b) or Ollama, one per turn, and keeps the conversation per user in Amazon DynamoDB, a file or memory.](../images/architecture.png)
 
@@ -59,7 +58,7 @@ change-model-same-context-sample/
 │   ├── scripts/           build, deploy, token and check scripts
 │   └── images/            diagram of the track
 │
-└── 05-evals/              runs/ (evidence of each real run); the evals are not written yet
+└── 05-evals/              experiments with the Strands Evals SDK (context after a switch, tools and tokens per mode)
 ```
 
 Generated or local-only folders (`04-aws/build/`, `.scratch/`, `.venv`, `cdk.out/`) are not part of
@@ -148,9 +147,9 @@ file path, command, request and MCP call. The deployment says it runs in Box wit
 
 | Where | How code runs | State |
 |---|---|---|
-| Any target, no Box | `programmatic_tool_caller`: Python in a [Monty](https://github.com/pydantic/monty) sandbox with no filesystem, network or process access ([docs](https://strandsagents.com/docs/user-guide/harness/tools/programmatic-tool-calling/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)); the pack tool `check_python_syntax` parses without executing | run: [2026-12-24-local-coding.md](../05-evals/runs/2026-12-24-local-coding.md) |
+| Any target, no Box | `programmatic_tool_caller`: Python in a [Monty](https://github.com/pydantic/monty) sandbox with no filesystem, network or process access ([docs](https://strandsagents.com/docs/user-guide/harness/tools/programmatic-tool-calling/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)); the pack tool `check_python_syntax` parses without executing | run: the check of 2026-12-24 |
 | Laptop (macOS) | the server inside Strands Box (`box.toml` + `policy.dw`), `AGENT_SANDBOX=box` | **not verified** |
-| AgentCore Runtime | Strands Box v0.4.1 inside the per-session microVM, deployed with CDK; each request runs the agent as a Box workload with a default-deny `policy.dw` (workspace folder, model APIs, Bedrock, DynamoDB and the pack's MCP hosts) and real `python3` as a Box tool ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [sample](https://github.com/strands-agents/box/tree/main/examples/cloud-deployments/agentcore-runtime)) | run: a test written and run with `shell`; `/proc/self/environ`, `curl` and unlisted hosts denied ([2026-12-24-aws-coding.md](../05-evals/runs/2026-12-24-aws-coding.md)); builder used `shell` inside Box again on the current code ([2026-12-27-all-tracks.md](../05-evals/runs/2026-12-27-all-tracks.md)). Cancellation and forced-termination cleanup not checked |
+| AgentCore Runtime | Strands Box v0.4.1 inside the per-session microVM, deployed with CDK; each request runs the agent as a Box workload with a default-deny `policy.dw` (workspace folder, model APIs, Bedrock, DynamoDB and the pack's MCP hosts) and real `python3` as a Box tool ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [sample](https://github.com/strands-agents/box/tree/main/examples/cloud-deployments/agentcore-runtime)) | run: a test written and run with `shell`; `/proc/self/environ`, `curl` and unlisted hosts denied (checked on 2026-12-24); builder used `shell` inside Box again on the current code (checked on 2026-12-27). Cancellation and forced-termination cleanup not checked |
 | Lambda MicroVMs (open source) | no Box; the MicroVM is the isolation boundary (one per user). The pack runs with Monty only, the same as the other targets without Box. | Monty only |
 | AWS Lambda | no documented Box path. Options: keep Monty-only execution; or a custom `PosixShellSandbox` over a cloud code-execution API such as AgentCore Code Interpreter, the pattern the [custom sandbox guide](https://strandsagents.com/docs/user-guide/sdk/sandbox/custom-sandbox/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) describes; or send code-running users to the AgentCore version | Monty-only |
 
@@ -317,17 +316,6 @@ Guards in `run_turn`, and the reason for each:
 - An error during the turn reaches the client only as `<model> failed (<ExceptionType>); the details are in
   the server log`. `api.handle` turns any other server error into a generic message.
 
-### What was run
-
-[05-evals/runs/2026-12-27-core-local.md](../05-evals/runs/2026-12-27-core-local.md): `live_swap.py`
-with real OpenAI, Anthropic, Bedrock and Ollama in the three modes, per-user memory and sessions on
-file storage, and Ollama failure cases, against the core before the doc and AWS changes of the same
-day. Earlier runs: [2026-12-24-local.md](../05-evals/runs/2026-12-24-local.md) and
-[2026-12-24-local-coding.md](../05-evals/runs/2026-12-24-local-coding.md).
-
-Skills are loaded by the model's judgment (progressive disclosure), so how reliably a skill triggers
-depends on the model. The builder runs of 2026-12-27 show it: the skill loaded in 2 of 3 runs.
-
 ## 3. Credentials
 
 ```mermaid
@@ -401,13 +389,13 @@ address was verified in SES; `deploy-microvm.sh` waits for that verification bef
 from those files after the MicroVM suspends. `TURN_DEADLINE_SECONDS` is not set in the MicroVM image, and a
 MicroVM time limit for one turn was not checked.
 
-**Verified 2026-12-27** ([evidence](../05-evals/runs/2026-12-27-all-tracks.md)): the image builds (9 min),
+**Verified 2026-12-27** (checked on 2026-12-27): the image builds (9 min),
 `check-denials.sh` passes (broker 401 without and with a forged token; two users get two MicroVMs; a MicroVM
 answers 403 without a token, on the hooks port and with another user's token, and 200 with its own), and a
 switch OpenAI, then Anthropic, then `ollama/qwen3:4b` inside one MicroVM keeps the context (the Ollama turn took
 37 s). The run found that the broker role needs `lambda:PassNetworkConnector` on the two AWS-managed
 connectors (Service Authorization Reference, `RunMicrovm` dependent actions; the MicroVMs guide's table does
-not list it). The email-code sign-in was applied and checked on 2026-12-28 ([evidence](../05-evals/runs/2026-12-28-microvm-signin-modes.md)); a browser sign-in with a received code is **not verified**.
+not list it). The email-code sign-in was applied and checked on 2026-12-28 (checked on 2026-12-28); a browser sign-in with a received code is **not verified**.
 
 ## 5. AWS track
 
@@ -415,7 +403,7 @@ AWS CDK only, three Python CDK apps in `04-aws/`, region us-east-1. Commands, co
 followed are in [04-aws/README.md](../04-aws/README.md).
 
 **State.** The three stacks were deployed and tested live on 2026-12-24 and again on 2026-12-27 with the
-current code ([evidence](../05-evals/runs/2026-12-27-all-tracks.md)): 401 without a token, `live_swap.py --url`
+current code (checked on 2026-12-27): 401 without a token, `live_swap.py --url`
 green on Lambda and AgentCore in three modes with OpenAI, Anthropic, Bedrock Nova and gpt-oss-120b, history kept
 across a Lambda cold start and a new AgentCore runtime session, and 0 credential hits in 22,495 log events (all
 tracks together). Not verified: browser sign-in with an emailed code, Box cancellation and
@@ -457,7 +445,7 @@ flowchart LR
 Code execution: no documented Strands Box path for a zip function, so builder runs code only in
 the Monty sandbox ([Running code](#running-code)). The Lambda Web Adapter layer, `server.py`,
 `run.sh` and the 5-minute integration of the 2026-12-26 version are gone; the run of that version
-is kept as history ([evidence](../05-evals/runs/2026-12-26-aws-lambda-streaming.md)).
+is kept as history (checked on 2026-12-26).
 
 ### Version B: agent in AgentCore Runtime (`ModelSwapAgentCore`)
 

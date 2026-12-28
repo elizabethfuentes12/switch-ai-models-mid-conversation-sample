@@ -1,6 +1,6 @@
 """A turn that fails must not break the conversation. FakeModel, no network.
 
-Found by the real Ollama checks in ``05-evals/runs/2026-12-27-core-local.md`` (``live_core.py ollama``).
+Found by the real Ollama checks of 2026-12-27 (``live_core.py ollama``).
 """
 
 from conftest import FakeModel, collect

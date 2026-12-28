@@ -70,6 +70,6 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, uv. No Docker. De
 
 ## State
 
-- Verified: image build, the seven denial checks, and a model switch OpenAI, Anthropic, `ollama/qwen3:4b` inside one MicroVM with the context kept in toolbox, builder and sdk modes (`05-evals/runs/2026-12-27-all-tracks.md`, `05-evals/runs/2026-12-28-microvm-signin-modes.md`).
+- Verified: image build, the seven denial checks, and a model switch OpenAI, Anthropic, `ollama/qwen3:4b` inside one MicroVM with the context kept in toolbox, builder and sdk modes (the check of 2026-12-27, the check of 2026-12-28).
 - Cognito: Essentials tier, `EMAIL_OTP` (and `PASSWORD` for scripted test users only), managed login v2, email through the verified SES sender, no MFA, admin-only users.
 - Not verified: browser sign-in with a received code by script, SES sandbox behavior for recipients, a scripted `live_swap.py --url` against a MicroVM endpoint, regions other than `us-east-1`, the cost of a suspended MicroVM.

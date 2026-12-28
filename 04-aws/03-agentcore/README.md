@@ -93,16 +93,6 @@ The policy is default-deny (`policy_text` in `box_runner.py`).
 - Box errors go to the runtime log and the browser gets `the sandbox exited with status N; see the runtime log`.
 - The runtime already runs as uid 991, non-root, and Box refuses root.
 
-### What was verified?
-
-| Check | Result | Evidence |
-|-------|--------|----------|
-| Builder wrote `stats.py` and `test_stats.py` and ran them with `python3` | `PASSED` | [`2026-12-24-aws-coding.md`](../../05-evals/runs/2026-12-24-aws-coding.md) |
-| `cat /proc/self/environ`, reading the app folder, `curl`, a Python request to an unlisted host | refused | same file |
-| Builder used `shell` inside Box with the current code | yes | [`2026-12-27-all-tracks.md`](../../05-evals/runs/2026-12-27-all-tracks.md) |
-| Runtime environment | aarch64, kernel 6.1, glibc 2.34, Python 3.13 | `2026-12-24-aws-coding.md` |
-| Box overhead | about 7 s per request (Box start, imports, three MCP handshakes); a `Say pong.` turn took about 9.5 s from a laptop | same file |
-
 ### What are the limits?
 
 - Each request starts a new box and a new agent process, which adds the overhead above.
@@ -140,7 +130,7 @@ Builder mode lets the model write and run code. Box keeps provider keys and the 
 
 ### Does Box add latency?
 
-Yes, about 7 s per request on the deployed runtime ([verified table](#what-was-verified)). Set `BOX=off` in `agentcore_stack.py` to run the agent in the runtime process without builder file and shell tools.
+Yes, about 7 s per request on the deployed runtime (measured on 2026-12-24). Set `BOX=off` in `agentcore_stack.py` to run the agent in the runtime process without builder file and shell tools.
 
 ### How long can a turn run?
 

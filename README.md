@@ -1,10 +1,12 @@
 # Switch Models Mid-Conversation Without Losing Context: Strands Agents
 
-Switching an AI agent from one model provider to another usually means a new session and a lost conversation. This sample runs one [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent whose `ModelRouter` takes the model you pick on every turn, so OpenAI, Anthropic, Amazon Bedrock and Ollama answer the same conversation on your laptop, on AWS Lambda, on Amazon Bedrock AgentCore Runtime and on AWS Lambda MicroVMs.
+Switching an AI agent from one model provider to another usually means a new session and a lost conversation. This sample runs one [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent whose `ModelRouter` takes the model you pick on every turn, so OpenAI, Anthropic, Amazon Bedrock and Ollama answer the same conversation.
 
-> Code in this repository is provided "as is", and is not officially supported by Amazon.
+The agent is open source and runs anywhere: on your laptop, or as one container image (FastAPI, the agent and Ollama) on any container platform. This repository deploys that image on AWS Lambda MicroVMs with OpenTofu, and also runs the agent on AWS Lambda and Amazon Bedrock AgentCore Runtime with AWS CDK.
 
-This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. It uses Strands Agents; the same pattern (one conversation history, a model chosen per request) carries over to other agent frameworks.
+Out of the box it is a coding assistant: the default pack gives it a Python syntax checker, coding skills (code review, tests, commit messages, debugging, Python, Rust, TypeScript) and three documentation MCP servers. A pack is a folder of instructions, tools, skills and MCP servers, so you turn it into another kind of agent by adding your own `@tool` files, `SKILL.md` skills or MCP servers to a pack, with no code change. The `travel` pack is a second example. See [How do I add a tool, a skill or an MCP server?](01-agent/README.md#how-do-i-add-a-tool-a-skill-or-an-mcp-server-without-changing-code)
+
+> This is a demo, not a production product.
 
 ## Projects
 
@@ -14,9 +16,9 @@ This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. 
 | [02-web](./02-web/) | Static web UI with no build step: chat, model picker, switch divider, tokens and cost per model, sign-in with Amazon Cognito | ![JavaScript](https://img.shields.io/badge/JavaScript-no_build-F7DF1E?logo=javascript&logoColor=black) ![Amazon Cognito](https://img.shields.io/badge/Amazon_Cognito-OIDC-DD344C) |
 | [03-open-source](./03-open-source/) | Open-source track: one AWS Lambda MicroVM per user with FastAPI, the agent and Ollama inside, deployed with OpenTofu | ![OpenTofu](https://img.shields.io/badge/OpenTofu-IaC-FFDA18?logo=opentofu&logoColor=black) ![Ollama](https://img.shields.io/badge/Ollama-open_weights-000000?logo=ollama) ![AWS Lambda MicroVMs](https://img.shields.io/badge/AWS_Lambda-MicroVMs-ED7100) |
 | [04-aws](./04-aws/) | AWS track with AWS CDK (Cloud Development Kit): Amazon API Gateway + AWS Lambda, and Amazon Bedrock AgentCore Runtime with Strands Box | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
-| [05-evals](./05-evals/) | Evidence of every real run, dated | ![Evidence](https://img.shields.io/badge/runs-dated-545B64) |
+| [05-evals](./05-evals/) | Experiments with the Strands Evals SDK: context after a model switch, tools per mode, tokens per mode | ![Strands Evals](https://img.shields.io/badge/Strands-Evals_SDK-545B64) |
 
-![One agent receives requests from four hosts (laptop, AWS Lambda, Amazon Bedrock AgentCore Runtime, AWS Lambda MicroVMs) and calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, with each user's conversation in storage](images/architecture.png)
+![One agent receives requests from open-source hosts (a laptop, or a container image on any platform, here AWS Lambda MicroVMs) and AWS hosts (AWS Lambda, Amazon Bedrock AgentCore Runtime) and calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, with each user's conversation in storage](images/architecture.png)
 
 ## What are the three modes?
 
@@ -36,15 +38,15 @@ Each mode is a different agent, built from the same pack (instructions, tools, s
 
 ### How many tokens does each mode use?
 
-Every request carries the system prompt and every tool definition, so the mode sets a fixed cost per model call. Measured on one fresh turn, median of three runs, coding pack with its MCP servers on ([2026-12-28 run](05-evals/runs/2026-12-28-mode-tokens.md)):
+Every model call carries the system prompt and the definition of every tool the agent has, so the mode sets a fixed part of the input. These numbers are approximate: one new conversation per run, one question ("In one sentence: what does Python's enumerate() return?"), the coding pack with its three MCP servers on, median of three runs.
 
-| Mode | System prompt (characters) | Tool definitions | Input tokens, GPT-6 Luna | Input tokens, Claude Haiku 5.5 |
+| Mode | System prompt (characters) | Number of tools | Input tokens, GPT-6 Luna | Input tokens, Claude Haiku 5.5 |
 |---|---|---|---|---|
-| SDK | 1,136 | 8 | 5,328 | 5,146 |
-| Toolbox | 2,803 | 10 | 7,100 | 6,785 |
-| Builder | 2,803 | 11 | 9,288 | 8,536 |
+| SDK | 1,136 | 8 | about 5,300 | about 5,100 |
+| Toolbox | 2,803 | 10 | about 7,100 | about 6,800 |
+| Builder | 2,803 | 11 | about 9,300 | about 8,500 |
 
-The harness adds about 1,700 input tokens per call (its system prompt and two built-in tools), and builder about 2,000 more (the skill list and `programmatic_tool_caller`). Output tokens depend on the model and the question, not the mode. A builder task that writes and runs code makes more model calls, so its total grows with the task; that total was not measured. Bedrock Nova 2 Lite reported counts 4 to 12 times higher for the same requests, which is not explained yet, so it is left out of this table.
+"Number of tools" counts tools, not tokens. Most of the input is tool definitions: the seven tools of the three MCP servers add about 4,900 input tokens in every mode (with `AGENT_MCP=off`, SDK mode sends about 350). The harness adds about 1,700 input tokens (its system prompt and two built-in tools), and builder about 2,000 more (the skill list and `programmatic_tool_caller`). Output tokens depend on the model and the question, not the mode. A builder task that writes and runs code makes more model calls, so its total grows with the task. Run `05-evals/mode_tokens.py` to measure with your own models; it costs a few cents.
 
 Each GIF is one real conversation in the web UI: a project is under way, then two more turns go to two other models, and each answer builds on what an earlier model said or did. The divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model. Waiting for a model is sped up; typing and finished answers play at normal speed.
 
@@ -110,18 +112,7 @@ The code passes the model under `model_spec` because the SDK's tool executor ove
 | AgentCore Runtime | JWT authorizer with the Cognito pool, allowed clients and scope | per-user storage, and each turn runs inside Strands Box with the provider keys outside the box |
 | Lambda MicroVMs | broker behind Amazon API Gateway with a Cognito JWT (JSON Web Token) authorizer; the MicroVM accepts only its owner's 30-minute token for port 8080 | one MicroVM per user |
 
-No deployment accepts self sign-up; an administrator creates every user. Provider keys live in AWS Secrets Manager and never reach the browser, the logs or the traces. The checks are recorded in [05-evals/runs/2026-12-27-all-tracks.md](05-evals/runs/2026-12-27-all-tracks.md).
-
-## What was verified?
-
-With real models (evidence in [05-evals](./05-evals/)):
-
-- `pytest`: 68 tests pass offline.
-- Laptop, AWS Lambda and AgentCore Runtime: `live_swap.py` keeps the context across OpenAI, Anthropic, Amazon Bedrock Nova 2 Lite and gpt-oss-120b in the three modes.
-- AWS Lambda MicroVMs: email-code sign-in, seven access checks, and OpenAI, then Anthropic, then Ollama inside the MicroVM answering one conversation in all three modes.
-- Every deployment answers 401 without credentials, and a scan of the Lambda, AgentCore and MicroVM broker log groups found no credential ([2026-12-27 run](05-evals/runs/2026-12-27-all-tracks.md)).
-
-Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, and Strands Box on macOS.
+No deployment accepts self sign-up; an administrator creates every user. Provider keys live in AWS Secrets Manager and never reach the browser, the logs or the traces. These were checked on 2026-12-27.
 
 ## Troubleshooting
 
