@@ -28,8 +28,10 @@ Model text goes into the page only through `textContent`. A small markdown subse
 
 The totals table has one row per model, with these columns:
 
-- **Time (median):** median of `latency_ms` from the `metrics` event, the server's time for the whole turn.
-- **First text:** median time from pressing Send to the first `text` event, measured in the browser with `performance.now()`. It includes the network and any tool calls made before the first words.
+- **Time (median):** median time from pressing Send to the `metrics` event, the last event of a turn.
+- **First text:** median time from pressing Send to the first `text` event.
+
+Both are measured in the browser with `performance.now()`, so they share a clock and include what the user waits for: the network, the build of a new session's agent (it connects the MCP servers) and tool calls. The server's own `latency_ms` starts after the agent is built, so the page does not use it.
 - **Tokens/s (approx.):** output tokens divided by turn time, summed over the turns of that model. Tool calls and waits count as turn time, so the value is lower than the model's real generation speed.
 - **Tokens in/out and cost:** sums from the `metrics` events. Open-weights models on your hardware show "hidden" and "n/a".
 

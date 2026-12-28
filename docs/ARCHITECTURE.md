@@ -387,31 +387,29 @@ flowchart LR
 **Sign-in.** Amazon Cognito with admin-created users only (no self sign-up). People sign in without a
 password: Cognito emails a one-time code (`EMAIL_OTP`, Essentials plan, email through Amazon SES). The pool
 also allows `PASSWORD` for the scripted test users of `scripts/users.sh test-token`. There is no MFA; this
-is a demo. The email code (`opentofu/auth.tf`, `ses.tf`) was applied on 2026-12-28 after the sender
-address was verified in SES; `deploy-microvm.sh` waits for that verification before it applies Cognito.
+is a demo. `deploy-microvm.sh` waits for SES to verify the sender address before it applies Cognito.
 
 **State.** Each MicroVM keeps sessions and long-term memory on its own disk (`SESSION_STORE=file`,
 `MEMORY_STORE=file`), so one user's files are never in another user's MicroVM. The runner rebuilds the agent
 from those files after the MicroVM suspends. `TURN_DEADLINE_SECONDS` is not set in the MicroVM image, and a
 MicroVM time limit for one turn was not checked.
 
-**Verified 2026-12-27** (checked on 2026-12-27): the image builds (9 min),
+**Verified on 2026-12-28:** the image builds,
 `check-denials.sh` passes (broker 401 without and with a forged token; two users get two MicroVMs; a MicroVM
 answers 403 without a token, on the hooks port and with another user's token, and 200 with its own), and a
 switch OpenAI, then Anthropic, then `ollama/qwen3:4b` inside one MicroVM keeps the context (the Ollama turn took
 37 s). The run found that the broker role needs `lambda:PassNetworkConnector` on the two AWS-managed
 connectors (Service Authorization Reference, `RunMicrovm` dependent actions; the MicroVMs guide's table does
-not list it). The email-code sign-in was applied and checked on 2026-12-28 (checked on 2026-12-28); a browser sign-in with a received code is **not verified**.
+not list it). A browser sign-in with a received code is **not verified**.
 
 ## 5. AWS track
 
 AWS CDK only, three Python CDK apps in `04-aws/`, region us-east-1. Commands, costs and every page
 followed are in [04-aws/README.md](../04-aws/README.md).
 
-**State.** The three stacks were deployed and tested live on 2026-12-24 and again on 2026-12-27 with the
-current code (checked on 2026-12-27): 401 without a token, `live_swap.py --url`
-green on Lambda and AgentCore in three modes with OpenAI, Anthropic, Bedrock Nova and gpt-oss-120b, history kept
-across a Lambda cold start and a new AgentCore runtime session, and 0 credential hits in 22,495 log events (all
+**State.** Checked on 2026-12-28 with the current code: 401 without a token, `live_swap.py --url`
+green on Lambda and AgentCore with OpenAI, Anthropic, Bedrock Nova and gpt-oss-120b. Checked on 2026-12-27: history
+kept across a Lambda cold start and a new AgentCore runtime session, and 0 credential hits in 22,495 log events (all
 tracks together). Not verified: browser sign-in with an emailed code, Box cancellation and
 forced-termination cleanup.
 
@@ -449,9 +447,7 @@ flowchart LR
 | ADOT layer | OpenTelemetry to CloudWatch the documented way; the zip leaves those packages out. The layer ARN differs per Region and is read from `OTEL_LAYER_ARN` at deploy time, never stored in the repo | [CloudWatch AI agent telemetry](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 
 Code execution: no documented Strands Box path for a zip function, so builder runs code only in
-the Monty sandbox ([Running code](#running-code)). The Lambda Web Adapter layer, `server.py`,
-`run.sh` and the 5-minute integration of the 2026-12-26 version are gone; the run of that version
-is kept as history (checked on 2026-12-26).
+the Monty sandbox ([Running code](#running-code)).
 
 ### Version B: agent in AgentCore Runtime (`ModelSwapAgentCore`)
 

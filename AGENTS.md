@@ -78,6 +78,23 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
   never start a local Ollama.
 - All work goes to `main`. No new branches.
 
+## Adding a provider through LiteLLM
+
+Supported in code, not deployed: the repo has no Gemini or Mistral credentials, and only OpenAI and Anthropic
+were run through LiteLLM. With the provider's API key:
+
+1. Laptop: `uv sync --project 01-agent ... --extra litellm`; add an allowlist entry with `litellm/` before
+   LiteLLM's model id and the key's name in `key` (`01-agent/README.md`, "Can I add another model provider?").
+   Export the key. Check it with `live_swap.py --models` including the new spec, three modes.
+2. Container image: add `--extra litellm` to the `uv sync` in `03-open-source/microvm/Dockerfile`. Add the key
+   to the `jq` object that builds `TF_VAR_provider_keys` in `03-open-source/scripts/deploy-microvm.sh` (and the
+   `provider_keys` description in `opentofu/variables.tf`), then deploy with a higher `PROVIDER_KEYS_VERSION`.
+3. AWS Lambda or AgentCore: add `--extra litellm` to the `uv export` in `04-aws/scripts/build-lambda-zip.sh`
+   (check the zip stays under the size limits in `04-aws/README.md`), add the key name to `NAMES` in
+   `04-aws/scripts/set-provider-keys.py`, run it, rebuild and `cdk deploy`. Inside Strands Box the provider's
+   host needs an egress route with the key (`04-aws/03-agentcore`).
+4. Use a custom allowlist with `MODEL_ALLOWLIST_FILE`, or add the entry to `models.json` only after step 1 passed.
+
 ## Always / Ask first / Never
 
 - Always: run `pytest`, `ruff` and `gitleaks` before a commit; update the README and AGENTS.md of the app you touch.
@@ -88,8 +105,9 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
 ## State
 
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
-  (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). The deployments predate the compare
-  page, the response-time columns, the `litellm` builder and the log-args fix: redeploy to publish them.
+  (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). Redeployed and checked on 2026-12-28:
+  401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the seven MicroVM denial checks and a switch to
+  Ollama inside a MicroVM, both UIs serve the compare page. The AWS UI points at one option at a time (`deploy-ui.sh`).
 - agentgateway runs only on a laptop (`03-open-source/gateway/`). The MicroVM image and the AWS stacks read the pack's
   `mcp.json`.
 - Records of live runs: `.scratch/runs/`, local and gitignored (not published). Docs give the date of a check, never a link to a run.

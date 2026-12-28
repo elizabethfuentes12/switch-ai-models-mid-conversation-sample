@@ -40,7 +40,8 @@ async function runOne(job, mode) {
       } else if (ev.type === "tool_result") {
         const t = open.get(ev.id); if (t) t.status = ev.status || "done";
       } else if (ev.type === "metrics") {
-        r.latency_ms = ev.latency_ms; r.messages = ev.messages; r.show_tokens = ev.show_tokens;
+        // Same clock as first text: Send to the end of the turn, including the agent build of a new session.
+        r.latency_ms = performance.now() - t0; r.messages = ev.messages; r.show_tokens = ev.show_tokens;
         if (ev.show_tokens) {
           let i = 0, o = 0;
           for (const u of ev.usage_by_model || []) { i += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheWriteInputTokens || 0); o += u.outputTokens || 0; }
@@ -183,7 +184,7 @@ function showResults(run) {
   $("results").hidden = false;
   $("runmeta").textContent = "Run at " + new Date(run.started).toLocaleString() + " \u00b7 mode " + run.mode + " \u00b7 " + run.results.length + " calls \u00b7 " + run.prompts.length + " prompts \u00b7 " + run.runs + " run(s) per model and prompt" + (run.stopped ? " \u00b7 stopped early" : "");
   renderSummary(rows);
-  renderBars($("chart-latency"), rows, (s) => s.latency.median, sec);
+  renderBars($("chart-latency"), rows, (s) => s.latency.median, seconds);
   renderBars($("chart-cost"), rows, (s) => s.cost_per_turn, (v) => (v == null ? "n/a" : usd(v)));
   renderDetail(run.results, run.prompts, run.models);
 }

@@ -151,7 +151,7 @@ function renderTotals() {
       tr.insertCell().textContent = t.unpriced ? "no price data" : t.cost.toFixed(6);
     }
   }
-  const notes = ["Times are medians per turn. First text is measured in this browser from send to the first text event. Tokens/s is output tokens over the whole turn time, so tool calls lower it (approximate)."];
+  const notes = ["Times are medians per turn, measured in this browser from Send: to the first text, and to the end of the answer. Tokens/s is output tokens over the whole turn time, so tool calls lower it (approximate)."];
   if (anyHidden) notes.push("Tokens, tokens/s and cost are hidden for open-weights models that run on your own hardware.");
   $("totals-note").textContent = app.totals.size ? notes.join(" ") : "";
 }
@@ -201,17 +201,19 @@ function schedule(view) {
 
 function onMetrics(ev, view) {
   app.currentModel = ev.model;
-  const parts = [(ev.latency_ms / 1000).toFixed(1) + " s", ev.messages + " messages in context"];
+  // Same clock as first text: Send to the end of the turn (metrics is the last event).
+  const ms = performance.now() - view.t0;
+  const parts = [(ms / 1000).toFixed(1) + " s", ev.messages + " messages in context"];
   const t = app.totals.get(ev.model) || { turns: 0, input: 0, output: 0, cost: 0, latency: [], firstText: [], tokenOut: 0, tokenMs: 0 };
   t.turns += 1;
-  t.latency.push(ev.latency_ms);
+  t.latency.push(ms);
   if (view.firstText != null) t.firstText.push(view.firstText);
   if (ev.show_tokens) {
     let i = 0, o = 0;
     // inputTokens excludes cached tokens; the price covers them, so the UI counts all input.
     for (const u of ev.usage_by_model || []) { i += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheWriteInputTokens || 0); o += u.outputTokens || 0; }
     t.input += i; t.output += o;
-    if (o > 0 && ev.latency_ms > 0) { t.tokenOut += o; t.tokenMs += ev.latency_ms; }
+    if (o > 0) { t.tokenOut += o; t.tokenMs += ms; }
     // cost_usd is null when the price list has no entry for the model: say so, never show $0.
     if (ev.cost_usd == null) t.unpriced = true; else t.cost += ev.cost_usd;
     parts.push(i + " tokens in", o + " tokens out", ev.cost_usd == null ? "no price data" : "$" + ev.cost_usd.toFixed(6));

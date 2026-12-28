@@ -63,7 +63,6 @@ There is no build or lint step for the page. Check changes by loading it in a br
 
 ## State
 
-- The page runs against the local server with the three modes (checked on 2026-12-24), with sign-in checked against a stub identity provider.
-- The MicroVM email-code sign-in was checked by script (checked on 2026-12-28).
+- Checked on 2026-12-28: the chat page with real models in the three modes and the compare page against the local server; both pages served by the two deployed UIs. Sign-in was checked against a stub identity provider and, for the MicroVM email code, by script.
 
 Not verified: a browser sign-in against Cognito (including the broker flow); an automated browser test of the XSS check.

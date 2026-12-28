@@ -3,7 +3,8 @@
     uv pip install playwright==1.66.1   # uses the installed Google Chrome (channel="chrome")
     python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
 
-One GIF per mode, plus `--modes tour`: the three modes one after another and what each one gives the model. Each starts with a conversation already running (one turn, not shown), then shows
+One GIF per mode, plus `--modes tour` (the three modes one after another and what each one gives the model) and
+`--modes compare` (compare.html runs one prompt on three models). Each mode GIF starts with a conversation already running (one turn, not shown), then shows
 two turns on two other models: the switch divider, the answer from the shared context, and the
 per-model token and cost totals. Waiting for a model is sped up so each GIF stays short; typing and
 the finished answer play at normal speed. GIFs follow the usual README guidance: one window, about
@@ -66,6 +67,11 @@ SCENES = {
         ("anthropic/claude-haiku-5-5", "Which crate should parse the CSV, and how does the function change?"),
     ],
 }
+
+
+# compare.html: one prompt that needs the pack's tool, on three low-cost models from three providers.
+COMPARE_MODELS = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "bedrock/us.amazon.nova-2-lite-v1:0"]
+COMPARE_PROMPT = "Is this valid Python? If not, what is the error?  def total(xs) return sum(xs)"
 
 
 async def turn(page: Page, spec: str, prompt: str, typing_ms: int) -> tuple[float, float]:
@@ -146,6 +152,44 @@ async def record_tour(url: str, workdir: Path) -> tuple[Path, list[tuple[float, 
     return video, [(0.0, end, 1.0)]
 
 
+async def record_compare(url: str, workdir: Path) -> tuple[Path, list[tuple[float, float, float]]]:
+    """compare.html: pick three models, run one prompt on each, then scroll through the results."""
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel="chrome")
+        context = await browser.new_context(
+            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        )
+        page = await context.new_page()
+        t0 = time.monotonic()
+        await page.goto(url.rstrip("/") + "/compare.html")
+        await page.wait_for_function("() => document.querySelectorAll('#models input').length > 0")
+        await page.wait_for_timeout(1200)
+        for spec in COMPARE_MODELS:
+            await page.check(f'#models input[value="{spec}"]')
+            await page.wait_for_timeout(400)
+        await page.fill("#prompts", "")
+        await page.locator("#prompts").press_sequentially(COMPARE_PROMPT, delay=22)
+        await page.select_option("#conc", "3")
+        await page.check("#ack")
+        await page.wait_for_timeout(1500)  # the call count and the cost warning
+        await page.click("#run")
+        sent = time.monotonic() - t0
+        await page.wait_for_selector("#results:not([hidden])", timeout=300_000)
+        done = time.monotonic() - t0
+        print(f"  compare: {len(COMPARE_MODELS)} calls in {done - sent:.1f} s")
+        await page.wait_for_timeout(3500)  # the summary table
+        for selector in ("#chart-latency", "#detail"):
+            await page.locator(selector).scroll_into_view_if_needed()
+            await page.wait_for_timeout(3000)
+        await page.locator("#detail details").first.click()  # one answer with its tool call
+        await page.wait_for_timeout(3500)
+        end = time.monotonic() - t0
+        await context.close()
+        video = Path(await page.video.path())
+        await browser.close()
+    return video, [(0.0, sent, 1.0), (sent, done, max(1.0, (done - sent) / WAIT_SECONDS)), (done, end, 1.0)]
+
+
 def to_gif(video: Path, segments: list[tuple[float, float, float]], out: Path) -> None:
     n = len(segments)
     split = f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n))  # one input copy per segment
@@ -185,6 +229,8 @@ async def main() -> None:
         with tempfile.TemporaryDirectory() as work:
             if mode == "tour":  # --modes tour: the side panel in each mode, no model call
                 video, segments = await record_tour(args.url, Path(work))
+            elif mode == "compare":
+                video, segments = await record_compare(args.url, Path(work))
             else:
                 video, segments = await record(args.url, mode, Path(work))
             gif = out_dir / f"demo-{mode}.gif"

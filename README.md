@@ -125,7 +125,7 @@ Most of the input is tool definitions: the seven tools of the three MCP servers 
 
 ## What does a model switch look like?
 
-Each GIF is one real conversation in the web UI. The divider shows how many messages the new model receives; the side panel shows tokens and cost per model.
+Each GIF is one real conversation in the web UI. The divider shows how many messages the new model receives; the side panel shows time, tokens and cost per model.
 
 ![The side panel of the web UI lists the tools and skills the model sees as the mode changes from toolbox to builder to SDK](./images/demo/demo-tour.gif)
 
@@ -140,6 +140,24 @@ Each GIF is one real conversation in the web UI. The divider shows how many mess
 **SDK.** Amazon Nova 2 Lite starts a Rust CLI that reads invoices from a CSV file, GPT-6.2 Sol adds a test for an empty file, and Claude Haiku picks the CSV crate and adapts the function.
 
 ![SDK mode: Amazon Nova 2 Lite, then GPT-6.2 Sol, then Claude Haiku work on one Rust project in one conversation](./images/demo/demo-sdk.gif)
+
+## How do I compare models on the same prompts?
+
+Open **Compare models in depth** in the page header (`/compare.html`). Pick a mode, the models, one prompt per line and 1 to 5 runs. Each call runs in its own new session, so no model sees another model's answer, and every call is a real model turn that costs money.
+
+![Compare page: GPT-6 Luna, Claude Haiku 5.5 and Amazon Nova 2 Lite answer the same Python question in toolbox mode; the page shows a summary table, a bar chart of median time, a bar chart of cost and each answer with its tool call](./images/demo/demo-compare.gif)
+
+For each model the page shows:
+
+| Measure | How it is measured |
+|---|---|
+| Success | calls that ended with a `metrics` event, out of all calls |
+| Time and first text (median, min, max) | in the browser, from Send to the end of the answer and to the first words; includes building the agent of the new session and its tool calls |
+| Tokens/s (approximate) | output tokens over the whole turn time, so tool calls lower it |
+| Tokens in and out, cost | the provider's usage, cached input included, priced by the Strands [cost estimator](https://strandsagents.com/docs/user-guide/sdk/plugins/genai-prices-estimator/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
+| Tools called | each tool call with its input and status, next to the answer |
+
+The results download as JSON or CSV. Details: [02-web](02-web/README.md#what-does-the-compare-page-do).
 
 ## How do I run it on my laptop?
 

@@ -73,5 +73,5 @@ Both stacks set `SESSION_STORE=dynamodb`, `MEMORY_STORE=dynamodb`, `MEMORY_EXTRA
 
 ## State
 
-- Deployed to us-east-1 and checked live (checked on 2026-12-27): 401 without a token on both stacks, `live_swap.py --url` green in three modes on both, history kept across a Lambda cold start and a new AgentCore session, builder used `shell` inside Box.
+- Deployed to us-east-1 with the current code and checked on 2026-12-28: 401 without a token on both stacks, `live_swap.py --url` green on both with OpenAI, Anthropic, Nova 2 Lite and gpt-oss-120b. History across a Lambda cold start and a new AgentCore session, and `shell` inside Box, were last checked on 2026-12-27.
 - Not verified: browser sign-in against Cognito, the 25 s cancel on Lambda, Box cancellation and cleanup, DynamoDB memory on AWS, the CloudFront headers on the deployed UI, what `cdk destroy` does to the account-wide API Gateway CloudWatch role.
