@@ -1,9 +1,9 @@
 # AGENTS.md
 
 One Strands Agents harness agent ("the agent") that switches model on every turn (OpenAI, Anthropic, Amazon
-Bedrock, Ollama) and keeps the conversation. Open source first: it runs on a laptop or as one container image
+Bedrock, Ollama, and other providers through LiteLLM) and keeps the conversation. Open source first: it runs on a laptop or as one container image
 (FastAPI, agent, Ollama) on any container platform; this repo deploys that image on AWS Lambda MicroVMs (OpenTofu).
-It also runs on AWS Lambda behind Amazon API Gateway and on Amazon Bedrock AgentCore Runtime (AWS CDK). The
+AWS CDK deploys it two other ways, each on its own: AWS Lambda behind Amazon API Gateway, or Amazon Bedrock AgentCore Runtime. The
 default pack makes it a coding assistant; other packs (tools, skills, MCP servers) make it another agent.
 `05-evals` holds Strands Evals SDK experiments for users, not run records. Each app
 folder has its own `README.md` and `images/architecture.png`; `01-agent`, `02-web`, `03-open-source` and `04-aws`
@@ -21,7 +21,8 @@ flowchart LR
     mvm["Container image: FastAPI + agent + Ollama (03-open-source); here on a Lambda MicroVM per user"]
   end
   hosts --> agent["01-agent: harness agent, ModelRouter + UserChoice"]
-  agent --> models["OpenAI, Anthropic, Amazon Bedrock, Ollama"]
+  agent --> models["OpenAI, Anthropic, Amazon Bedrock, Ollama; others through LiteLLM"]
+  agent --> mcp["MCP servers: the pack's mcp.json, or agentgateway on a laptop"]
   agent --> store["Session storage per user: memory, file, DynamoDB"]
 ```
 
@@ -30,7 +31,7 @@ flowchart LR
 ```bash
 uv sync --project 01-agent --extra dev --extra aws --extra server --extra evals  # Python 3.13; 01-agent/uv.lock pins every package
 (cd 01-agent && .venv/bin/pytest)                                   # offline tests, FakeModel, no network
-01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .
+01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .  # from the root: inside 01-agent ruff sorts imports differently
 gitleaks detect --source . --redact                # before every commit
 uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env   # chat at /, compare at /compare.html
 03-open-source/scripts/gateway.sh   # optional: MCP servers behind agentgateway; add AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp to the server
@@ -87,7 +88,11 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
 ## State
 
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
-  (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users).
+  (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). The deployments predate the compare
+  page, the response-time columns, the `litellm` builder and the log-args fix: redeploy to publish them.
+- agentgateway runs only on a laptop (`03-open-source/gateway/`). The MicroVM image and the AWS stacks read the pack's
+  `mcp.json`.
 - Records of live runs: `.scratch/runs/`, local and gitignored (not published). Docs give the date of a check, never a link to a run.
 - Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, Strands Box on macOS, a scripted
-  `live_swap.py --url` against a MicroVM endpoint.
+  `live_swap.py --url` against a MicroVM endpoint, LiteLLM with a provider other than OpenAI and Anthropic (Gemini,
+  Mistral), the compare page against a deployment with sign-in.
