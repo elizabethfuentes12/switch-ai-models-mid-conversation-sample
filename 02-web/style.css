@@ -157,7 +157,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .pond { height: 112px; margin-top: 10px; }
 }
 
-.toplink { color: var(--green); font-size: .85rem; }
+/* Header link styled as a button: the compare page is a main feature, not a footnote. */
+.toplink {
+  display: inline-block; padding: 6px 12px; border: 1px solid var(--pink); border-radius: 4px;
+  background: var(--pink); color: #000; font-weight: 700; text-decoration: none;
+}
+.toplink:hover { background: #ff9bf1; border-color: #ff9bf1; }
+.toplink.back { background: transparent; color: var(--pink); }
+.toplink.back:hover { background: rgba(255, 112, 235, .15); }
 
 /* compare.html */
 .cmp { padding: 14px 20px 30px; display: flex; flex-direction: column; gap: 16px; max-width: 1200px; width: 100%; margin: 0 auto; }
