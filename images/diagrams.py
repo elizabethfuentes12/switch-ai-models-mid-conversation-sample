@@ -287,7 +287,13 @@ def overview() -> Diagram:
         points=[(790, 580), (790, 635)],
     )
     d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
-    tools = d.box("Tools: agentgateway (open source)<div>or AgentCore Gateway (AWS)</div>", 100, 650, 340, 56)
+    tools = d.box(
+        "Tools: the pack on a laptop, or a gateway<div>in a deployment (agentgateway / AgentCore Gateway)</div>",
+        100,
+        650,
+        340,
+        56,
+    )
     d.edge(
         box,
         tools,
@@ -493,7 +499,7 @@ def open_source() -> Diagram:
     d = Diagram("open-source")
     u = d.user("You", 0, 400)
     d.region("AWS Cloud (deployed with OpenTofu)", 110, 0, 880, 960)
-    d.brand("", "opentofu", 920, 20, 40)
+    d.brand("OpenTofu", "opentofu", 920, 20, 40)
     cf = d.aws(
         "Amazon CloudFront + Amazon S3<div>the page; /mvm/* goes to your MicroVM</div>",
         "cloudfront",
@@ -609,7 +615,7 @@ def open_source() -> Diagram:
             MODEL,
             exit_="exitX=0.5;exitY=0;",
             entry="entryX=0;entryY=0.5;",
-            points=[(510, 400), (1005, 400), (1005, y + 30)],
+            points=[(510, 412), (1005, 412), (1005, y + 30)],
         )
     d.edge(
         ag,
@@ -798,8 +804,8 @@ def gateway() -> Diagram:
         TOOLS,
         both=True,
         exit_="exitX=1;exitY=0.5;",
-        entry="entryX=0;entryY=0.5;",
-        points=[(580, 90), (580, 215)],
+        entry="entryX=0;entryY=0.33;",
+        points=[(580, 90), (580, 205)],
     )
     d.edge(
         rt,
@@ -807,8 +813,8 @@ def gateway() -> Diagram:
         TOOLS,
         both=True,
         exit_="exitX=1;exitY=0.5;",
-        entry="entryX=0;entryY=0.5;",
-        points=[(580, 300), (580, 215)],
+        entry="entryX=0;entryY=0.67;",
+        points=[(580, 300), (580, 225)],
     )
     d.note("MCP + Bearer token", 470, 62, 110, 20)
     d.note("The Box egress route<div>adds the token</div>", 460, 262, 120, 34)
@@ -834,6 +840,7 @@ def gateway() -> Diagram:
     return d
 
 
+LAPTOP_NOTE = "Laptop view. In a deployment the same tools come through a gateway."
 TILE = BOX + "verticalAlign=bottom;spacingBottom=4;spacingLeft=3;spacingRight=3;fontSize=11;"
 BAR = BOX + "fillColor=#E9F6F6;strokeColor=#00A4A6;fontSize=12;"
 
@@ -870,6 +877,7 @@ def mode_toolbox() -> Diagram:
         "10 tools, fixed. It cannot create tools or run code.",
         h=230,
     )
+    d.note(LAPTOP_NOTE, 20, 238, 560, 20)
     return d
 
 
@@ -894,6 +902,7 @@ def mode_builder() -> Diagram:
     d.box("write", 142, 228, 90, 26)
     d.box("edit", 244, 228, 90, 26)
     d.box("shell (writes files, runs them)", 346, 228, 214, 26)
+    d.note(LAPTOP_NOTE, 20, 308, 560, 20)
     return d
 
 
@@ -912,6 +921,7 @@ def mode_sdk() -> Diagram:
         d._vertex(label, TILE, x, 86, 274, 100)
         d.brand("", brand, x + 122, 94, 30)
     d.note("8 tools, fixed. The same tools as the toolbox agent, without the harness.", 20, 192, 560, 24)
+    d.note(LAPTOP_NOTE, 20, 238, 560, 20)
     return d
 
 
