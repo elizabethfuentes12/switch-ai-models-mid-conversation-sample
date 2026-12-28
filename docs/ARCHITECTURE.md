@@ -19,12 +19,11 @@ Editable source: [`images/architecture.drawio`](../images/architecture.drawio), 
 
 ## 0. Repository layout
 
-Folders are numbered in reading and deploy order. Phase numbers are those of [PLAN.md](../PLAN.md).
+Folders are numbered in reading and deploy order.
 
 ```
 change-model-same-context-sample/
 ├── README.md              what this is
-├── PLAN.md                ordered work list with gates
 ├── AGENTS.md              guide for coding agents working in this repo
 ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, LICENSE   project governance (MIT-0)
 ├── pyproject.toml, uv.lock   Python 3.13 package and the pinned dependencies
@@ -33,18 +32,18 @@ change-model-same-context-sample/
 ├── images/                architecture.drawio and .png (root diagram), diagrams.py (generates every
 │                          diagram), demo/ (GIFs and videos for the README), logos/
 │
-├── 01-agent/              phase 1: the agent, shared by every other folder
+├── 01-agent/              the agent, shared by every other folder
 │   ├── model_swap/        registry, secrets, state, runner, api, agent, telemetry (Python package)
 │   ├── packs/coding/      default pack: instructions.md, tools/, skills/, mcp.json; not part of the wheel
 │   ├── packs/travel/      second example pack (no mcp.json)
 │   ├── tests/             offline pytest suite, live_swap.py, live_core.py, show_agent.py
 │   └── images/            diagram of the agent
 │
-├── 02-web/                phase 3: static UI (index.html, app.js, style.css, config.json), no build step
+├── 02-web/                static UI (index.html, app.js, style.css, config.json), no build step
 │   ├── demo/              record_demo.py, records the README GIFs
 │   └── images/            diagram of the UI
 │
-├── 03-open-source/        phase 2: open-source stack on AWS Lambda MicroVMs
+├── 03-open-source/        open-source stack on AWS Lambda MicroVMs
 │   ├── server/            FastAPI adapter (also the local server)
 │   ├── microvm/           what runs inside each MicroVM: Dockerfile, main.py (lifecycle hooks), start.sh
 │   ├── broker/            handler.py: Lambda behind an API Gateway HTTP API that runs one MicroVM per user
@@ -52,7 +51,7 @@ change-model-same-context-sample/
 │   ├── scripts/           package.sh, deploy-microvm.sh, check-denials.sh, users.sh
 │   └── images/            diagram of the track
 │
-├── 04-aws/                phases 4 and 5: AWS services with the CDK
+├── 04-aws/                AWS services with the CDK
 │   ├── 01-base/           S3 + CloudFront (UI), Cognito, Secrets Manager
 │   ├── 02-lambda/         version A: agent in Lambda behind API Gateway
 │   ├── 03-agentcore/      version B: agent in AgentCore Runtime
@@ -60,7 +59,7 @@ change-model-same-context-sample/
 │   ├── scripts/           build, deploy, token and check scripts
 │   └── images/            diagram of the track
 │
-└── 05-evals/              phase 6: runs/ (evidence of each real run); the evals are not written yet
+└── 05-evals/              runs/ (evidence of each real run); the evals are not written yet
 ```
 
 Generated or local-only folders (`04-aws/build/`, `.scratch/`, `.venv`, `cdk.out/`) are not part of
@@ -221,7 +220,7 @@ flowchart LR
 | What does the model get besides the pack? | Only `<date>...</date>` from a `ContextInjector`, in all three modes. The harness `environment` plugin (platform, working directory, the process's `AGENTS.md`) is switched off with `builtin_plugins=[]` because it puts the server's directory and `AGENTS.md` in the model input. |
 | Is the pack inside the wheel? | No. The wheel has `model_swap/*.py` and `models.json`. Every image or zip copies the pack folder and sets `AGENT_PACK_DIR` (resolved to an absolute path). |
 | Hot reload? | None. A new tool file or skill folder is seen by the next agent build, not by an existing agent. |
-| Fewer tools per request? | Not built. Tool pools are out of scope (PLAN.md, "Later"). |
+| Fewer tools per request? | Not built. Tool pools are out of scope. |
 
 ## 2. The runner and its three adapters
 

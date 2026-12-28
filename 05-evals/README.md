@@ -25,7 +25,7 @@ The AWS rows of 2026-12-27 and the MicroVM rows of 2026-12-27 and 2026-12-28 are
 
 ## Do automated evals exist?
 
-No. The context-retention and trajectory experiments with the Strands Evals SDK (phase 6 of [PLAN.md](../PLAN.md)) are planned and not written. The only automated checks are the offline `pytest` suite, which uses a fake model, and `live_swap.py`, which you run by hand. The Strands Evals SDK is documented at [strandsagents.com](https://strandsagents.com/docs/user-guide/evals-sdk/index.md?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
+No. The context-retention and trajectory experiments with the Strands Evals SDK are planned and not written. The only automated checks are the offline `pytest` suite, which uses a fake model, and `live_swap.py`, which you run by hand. The Strands Evals SDK is documented at [strandsagents.com](https://strandsagents.com/docs/user-guide/evals-sdk/index.md?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
 
 ## How do I add a run?
 

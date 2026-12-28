@@ -4,7 +4,7 @@ One Strands Agents harness agent ("the agent") that switches model on every turn
 Bedrock, Ollama) and keeps the conversation. It runs on a laptop, on AWS Lambda behind Amazon API Gateway and on
 Amazon Bedrock AgentCore Runtime (AWS CDK), and on AWS Lambda MicroVMs with Ollama inside (OpenTofu). Each app
 folder has its own `README.md` and `images/architecture.png`; `01-agent`, `02-web`, `03-open-source` and `04-aws`
-have their own `AGENTS.md`. Read `PLAN.md` before changing scope.
+have their own `AGENTS.md`. `PLAN.md` is the owner's local work list (gitignored, not published); read it before changing scope when it exists.
 
 ```mermaid
 flowchart LR
