@@ -25,8 +25,14 @@ The default `coding` pack makes it a coding assistant. To build another agent, a
 Each mode is a different agent, built from the same pack (instructions, tools, skills and Model Context Protocol (MCP) servers). You pick the mode when a conversation starts; the model can change on every turn inside it.
 
 - **Toolbox agent.** A Strands Agents harness agent with a fixed set of tools: the pack's `@tool` functions (in the coding pack, `check_python_syntax`) and the pack's MCP servers. It has no skills and no way to write or run code, so the model can only call the tools it was given. It cannot add a tool. Use it when you know ahead of time what the agent may do.
+
+  ![Toolbox agent: create_harness with the harness system prompt and 10 fixed tools: check_python_syntax, 7 MCP tools, retrieve_context and manage_background_task. It cannot create tools or run code.](./images/modes/toolbox.png)
 - **Builder agent.** A harness agent without the pack's tools. It gets the pack's skills (`SKILL.md` files it loads when a task needs one) and makes what it needs as code. It writes Python that runs in an isolated interpreter with no files, network or environment (`programmatic_tool_caller`), to compute or to chain the MCP tools in one step. Inside Strands Box, a sandbox with a policy for files, shell and network, it also writes files and runs them with `shell`, for example a test it wrote. Use it when the agent should solve the task by writing and running its own code.
+
+  ![Builder agent: create_harness with the harness system prompt, 7 skills loaded with the skills tool, 7 MCP tools, programmatic_tool_caller, retrieve_context and manage_background_task (11 tools), plus read, write, edit and shell inside Strands Box.](./images/modes/builder.png)
 - **SDK agent.** A bare `strands.Agent`, without the harness, with the same fixed tools as the toolbox agent. It has no harness system prompt and none of the harness's own tools. Use it to see what the harness adds to the same tools and models.
+
+  ![SDK agent: a bare strands.Agent with no harness system prompt and no harness tools, only check_python_syntax and 7 MCP tools (8 tools).](./images/modes/sdk.png)
 
 | | Toolbox | Builder | SDK |
 |---|---|---|---|

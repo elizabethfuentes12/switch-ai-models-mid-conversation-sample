@@ -169,9 +169,9 @@ class Diagram:
                 20,
             )
 
-    def write(self, folder: Path) -> Path:
+    def write(self, folder: Path, name: str = "architecture") -> Path:
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / "architecture.drawio"
+        path = folder / f"{name}.drawio"
         body = "".join(self.cells)
         path.write_text(
             f'<mxfile host="app.diagrams.net"><diagram name="{escape(self.name)}" id="{self.name}">'
@@ -685,6 +685,87 @@ def aws() -> Diagram:
     return d
 
 
+TILE = BOX + "verticalAlign=bottom;spacingBottom=4;spacingLeft=3;spacingRight=3;fontSize=11;"
+BAR = BOX + "fillColor=#E9F6F6;strokeColor=#00A4A6;fontSize=12;"
+
+
+def _mode(d: Diagram, title: str, color: str, bar: str, tiles: list, footer: str, h: int = 300) -> int:
+    """Shared layout of the small mode diagrams: a title group, one bar, one row of tiles, one footer."""
+    d.group(title, color, 0, 0, 600, h)
+    top = d.box(bar, 20, 36, 560, 30)
+    d.cells[-1] = d.cells[-1].replace(BOX, BAR)
+    n = len(tiles)
+    gap = 12
+    w = (560 - gap * (n - 1)) / n
+    for i, (label, brand) in enumerate(tiles):
+        x = 20 + i * (w + gap)
+        tile = d._vertex(label, TILE, x, 86, w, 100)
+        d.brand("", brand, x + w / 2 - 15, 94, 30)
+        d.edge(top, tile, TOOLS, exit_=f"exitX={(i + 0.5) / n};exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.note(footer, 20, h - 38, 560, 24)
+    return int(w)
+
+
+def mode_toolbox() -> Diagram:
+    d = Diagram("mode-toolbox")
+    _mode(
+        d,
+        "Toolbox agent: create_harness",
+        TOOLS,
+        "Harness system prompt",
+        [
+            ("check_python_syntax<div>(pack tool)</div>", "python"),
+            ("7 MCP tools<div>AWS Knowledge, DeepWiki, Context7</div>", "modelcontextprotocol"),
+            ("retrieve_context<div>manage_background_task</div>", "strands"),
+        ],
+        "10 tools, fixed. It cannot create tools or run code.",
+        h=230,
+    )
+    return d
+
+
+def mode_builder() -> Diagram:
+    d = Diagram("mode-builder")
+    _mode(
+        d,
+        "Builder agent: create_harness",
+        MODEL,
+        "Harness system prompt",
+        [
+            ("7 skills<div>loaded with the skills tool</div>", "markdown"),
+            ("7 MCP tools<div>AWS Knowledge, DeepWiki, Context7</div>", "modelcontextprotocol"),
+            ("programmatic_tool_caller<div>Python in Monty, no files or network</div>", "python"),
+            ("retrieve_context<div>manage_background_task</div>", "strands"),
+        ],
+        "11 tools, no pack tool. It writes code to do what the tools do not.",
+    )
+    d.cells[-1] = d.cells[-1].replace('y="262"', 'y="272"')
+    d.group("Inside Strands Box only", COMPUTE, 20, 194, 560, 72)
+    d.box("read", 40, 228, 90, 26)
+    d.box("write", 142, 228, 90, 26)
+    d.box("edit", 244, 228, 90, 26)
+    d.box("shell (writes files, runs them)", 346, 228, 214, 26)
+    return d
+
+
+def mode_sdk() -> Diagram:
+    d = Diagram("mode-sdk")
+    d.group("SDK agent: bare strands.Agent", REQUEST, 0, 0, 600, 230)
+    d.box("No harness system prompt, no harness tools", 20, 36, 560, 30)
+    d.cells[-1] = d.cells[-1].replace(BOX, BAR)
+    for i, (label, brand) in enumerate(
+        [
+            ("check_python_syntax<div>(pack tool)</div>", "python"),
+            ("7 MCP tools<div>AWS Knowledge, DeepWiki, Context7</div>", "modelcontextprotocol"),
+        ]
+    ):
+        x = 20 + i * 286
+        d._vertex(label, TILE, x, 86, 274, 100)
+        d.brand("", brand, x + 122, 94, 30)
+    d.note("8 tools, fixed. The same tools as the toolbox agent, without the harness.", 20, 192, 560, 24)
+    return d
+
+
 if __name__ == "__main__":
     for build, folder in [
         (overview, ROOT / "images"),
@@ -694,3 +775,5 @@ if __name__ == "__main__":
         (aws, ROOT / "04-aws" / "images"),
     ]:
         print(build().write(folder))
+    for build in (mode_toolbox, mode_builder, mode_sdk):
+        print(build().write(ROOT / "images" / "modes", build.__name__.removeprefix("mode_")))
