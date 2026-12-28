@@ -287,9 +287,7 @@ def overview() -> Diagram:
         points=[(790, 580), (790, 635)],
     )
     d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
-    tools = d.box(
-        "Tools: agentgateway (open source)<div>or AgentCore Gateway (AWS)</div>", 100, 650, 340, 56
-    )
+    tools = d.box("Tools: agentgateway (open source)<div>or AgentCore Gateway (AWS)</div>", 100, 650, 340, 56)
     d.edge(
         box,
         tools,
@@ -307,8 +305,22 @@ def overview() -> Diagram:
         50,
     )
     ptool = d.brand("The pack's @tool<div>functions</div>", "python", 365, 780, 50)
-    d.edge(tools, mcp, TOOLS, both=True, exit_=f"exitX={(175 - 100) / 340:.4f};exitY=1;", entry="entryX=0.5;entryY=0;")
-    d.edge(tools, ptool, TOOLS, both=True, exit_=f"exitX={(390 - 100) / 340:.4f};exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.edge(
+        tools,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_=f"exitX={(175 - 100) / 340:.4f};exitY=1;",
+        entry="entryX=0.5;entryY=0;",
+    )
+    d.edge(
+        tools,
+        ptool,
+        TOOLS,
+        both=True,
+        exit_=f"exitX={(390 - 100) / 340:.4f};exitY=1;",
+        entry="entryX=0.5;entryY=0;",
+    )
     d.legend(100, 900, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[6]])
     return d
 
@@ -523,7 +535,9 @@ def open_source() -> Diagram:
     d.group("Model providers", "#FF8000", 1020, 370, 260, 420)
     tools = d.group("Tools MicroVM (shared)", TOOLS, 620, 700, 340, 200)
     tgw = d.box("agentgateway :3000<div>one MCP endpoint</div>", 635, 745, 130, 70)
-    tpk = d.box("pack_server.py<div>the pack's @tool</div><div>functions, over stdio</div>", 815, 745, 130, 70)
+    tpk = d.box(
+        "pack_server.py<div>the pack's @tool</div><div>functions, over stdio</div>", 815, 745, 130, 70
+    )
     mcp = d.brand(
         "MCP servers of the pack<div>AWS Knowledge, DeepWiki, Context7</div>",
         "modelcontextprotocol",
@@ -657,9 +671,7 @@ def aws() -> Diagram:
     fn = d.aws("AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 750, 160, label_pos="top")
     gwg = d.group("04-gateway: ModelSwapGateway", TOOLS, 460, 330, 460, 220)
     agw = d.aws("", "bedrock_agentcore", AI, 750, 420)
-    d.note(
-        "Amazon Bedrock<div>AgentCore Gateway</div><div>Cognito JWT authorizer</div>", 630, 490, 135, 48
-    )
+    d.note("Amazon Bedrock<div>AgentCore Gateway</div><div>Cognito JWT authorizer</div>", 630, 490, 135, 48)
     tool = d.aws("AWS Lambda<div>check_python_syntax</div>", "lambda", COMPUTE, 500, 420)
     d.group("03-agentcore: ModelSwapAgentCore", "#01A88D", 460, 580, 460, 200)
     rt = d.aws(
@@ -671,7 +683,9 @@ def aws() -> Diagram:
     )
     bx = d.box("Strands Box<div>runs each turn</div>", 725, 635, 110, 50)
     d.group("Each agent stack uses", "#C925D1", 1000, 40, 260, 390)
-    db = d.aws("Amazon DynamoDB<div>its own sessions table, TTL 30 days</div>", "dynamodb", DATABASE, 1090, 70)
+    db = d.aws(
+        "Amazon DynamoDB<div>its own sessions table, TTL 30 days</div>", "dynamodb", DATABASE, 1090, 70
+    )
     sm = d.aws(
         "AWS Secrets Manager<div>provider keys and the</div><div>gateway client secret</div>",
         "secrets_manager",
@@ -767,14 +781,55 @@ def gateway() -> Diagram:
     )
     tool = d.aws("Lambda target<div>check_python_syntax</div>", "lambda", COMPUTE, 1000, 300)
     # One token source feeds both agents (a shared bus at x=300).
-    d.edge(cg, fn, AUTH, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(300, 110), (300, 90)])
-    d.edge(cg, rt, AUTH, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(300, 110), (300, 300)])
-    d.edge(fn, gw, TOOLS, both=True, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(580, 90), (580, 215)])
-    d.edge(rt, gw, TOOLS, both=True, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(580, 300), (580, 215)])
+    d.edge(
+        cg, fn, AUTH, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(300, 110), (300, 90)]
+    )
+    d.edge(
+        cg,
+        rt,
+        AUTH,
+        exit_="exitX=1;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(300, 110), (300, 300)],
+    )
+    d.edge(
+        fn,
+        gw,
+        TOOLS,
+        both=True,
+        exit_="exitX=1;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(580, 90), (580, 215)],
+    )
+    d.edge(
+        rt,
+        gw,
+        TOOLS,
+        both=True,
+        exit_="exitX=1;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(580, 300), (580, 215)],
+    )
     d.note("MCP + Bearer token", 470, 62, 110, 20)
     d.note("The Box egress route<div>adds the token</div>", 460, 262, 120, 34)
-    d.edge(gw, mcp, TOOLS, both=True, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(900, 215), (900, 90)])
-    d.edge(gw, tool, TOOLS, both=True, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;", points=[(900, 215), (900, 330)])
+    d.edge(
+        gw,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_="exitX=1;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(900, 215), (900, 90)],
+    )
+    d.edge(
+        gw,
+        tool,
+        TOOLS,
+        both=True,
+        exit_="exitX=1;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(900, 215), (900, 330)],
+    )
     d.legend(0, 470, [LEGEND[3], LEGEND[6]])
     return d
 
