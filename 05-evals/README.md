@@ -37,7 +37,7 @@ PASS  toolbox: openai/gpt-6-luna then anthropic/claude-haiku-5-5  (actual_output
 overall score: 1.00
 ```
 
-`tools_per_mode.py` fails for a model that answers without the capability. For example, a model in builder mode can review code without loading the `code-review` skill.
+`tools_per_mode.py` fails for a model that answers without the capability. It also counts tools called from inside `programmatic_tool_caller`: GPT-6 Luna, for example, loads a skill by writing `await skills(skill_name="code-review")` in a short program instead of calling `skills` directly.
 
 ## How do I add a case or an experiment?
 
