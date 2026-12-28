@@ -49,9 +49,3 @@ build/
 
 # Local tooling and temporary files (Playwright venv, Jaeger binary, recordings in progress)
 .scratch/
-
-# The owner's local work list; not published.
-PLAN.md
-
-# Records of live runs: local only, not published.
-.runs/

@@ -52,7 +52,7 @@ def _owner() -> str:
 
 
 # CORS only when the page is served from another origin. The MicroVM deployment does not set it: the page and the
-# agent share the CloudFront origin there (03-open-source/04-opentofu-microvm/web.tf).
+# agent share the CloudFront origin there (03-open-source/opentofu/web.tf).
 if os.environ.get("CORS_ORIGIN"):
     from fastapi.middleware.cors import CORSMiddleware
 

@@ -10,7 +10,7 @@
 #   MicroVM of a, a's token, GET /ping             -> 200
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TF="$ROOT/03-open-source/04-opentofu-microvm"
+TF="$ROOT/03-open-source/opentofu"
 BROKER="$(cd "$TF" && tofu output -raw broker_url)"
 fail=0
 expect() { # name expected actual

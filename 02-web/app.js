@@ -128,7 +128,7 @@ async function* sseEvents(body) {
 
 /* Lambda MicroVMs target (config "broker"): the broker, behind the same Cognito sign-in, returns this
    user's own MicroVM endpoint and a MicroVM auth token (30 minutes, app port only). The page reaches that
-   MicroVM through its own CloudFront origin at broker.proxyPath (03-open-source/04-opentofu-microvm/web.tf). The token is kept in
+   MicroVM through its own CloudFront origin at broker.proxyPath (03-open-source/opentofu/web.tf). The token is kept in
    memory only and fetched again a minute before it expires, or when the MicroVM answers 403 or is gone. */
 const microvm = {
   session: null,

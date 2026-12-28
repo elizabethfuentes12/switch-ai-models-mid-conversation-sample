@@ -22,7 +22,7 @@ flowchart LR
 ## Commands
 
 ```bash
-uv sync --extra dev --extra aws --extra server        # repo root: build-lambda-zip.sh uses the root .venv
+uv sync --project 01-agent --extra dev --extra aws --extra server        # repo root: build-lambda-zip.sh uses 01-agent/.venv
 uv venv --python 3.13 04-aws/.venv && uv pip install --python 04-aws/.venv/bin/python -r 04-aws/requirements.txt
 export AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OTEL_LAYER_ARN=<adot-python-layer-arn>
 bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/build/ (gitignored); needed before cdk in 02/03

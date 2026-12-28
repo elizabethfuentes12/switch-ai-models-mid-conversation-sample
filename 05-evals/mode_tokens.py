@@ -1,7 +1,7 @@
 """Opt-in: measure the tokens each mode uses for the same questions. Not collected by pytest. Costs cents.
 
     AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 \\
-        .venv/bin/python 05-evals/mode_tokens.py [--models a,b] [--runs 3]
+        01-agent/.venv/bin/python 05-evals/mode_tokens.py [--models a,b] [--runs 3]
 
 Every run is a new session with one turn, so no history is counted. The table shows the median per mode and model of
 input tokens (including cached reads and writes), output tokens, tool calls and the static part each mode sends on

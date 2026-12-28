@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Deploy the open-source track on AWS Lambda MicroVMs with OpenTofu.
 #
-#   AWS_PROFILE=<your-profile> EMAIL_SENDER=<you@example.com> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... [PACK=coding] 03-open-source/scripts/deploy-microvm.sh
+#   AWS_PROFILE=<your-profile> EMAIL_SENDER=<you@example.com> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... \
+#     [PACK=coding] [PROVIDER_KEYS_VERSION=1] 03-open-source/scripts/deploy-microvm.sh
 #
-# Order: (1) zips, (2) the provider-keys secret and its value (stdin only), (3) the SES sender identity, then a
-# wait until the address is verified (the person clicks the link SES emails), (4) everything but the page,
-# including Cognito and the MicroVM image build (Lambda runs the Dockerfile in AWS, about 10 min), (5) the denial
-# checks (scripts/check-denials.sh): the broker must answer 401 without a token and a MicroVM 403 without one,
-# (6) only then the page. Run one deployment at a time: two applies on the same state fail on the state lock. Needs tofu, aws CLI v2, jq, python3, zip, rsync, curl. No Docker.
+# Order: (1) zips, (2) the state bucket and `tofu init` (state in S3, scripts/state-bucket.sh), (3) one apply of
+# everything but the page. On the first run it stops at the Cognito pool until SES verifies EMAIL_SENDER: the
+# script waits for the click on the link SES emails, then applies again. (4) the denial checks
+# (scripts/check-denials.sh): the broker must answer 401 without a token and a MicroVM 403 without one, (5) the
+# page. The provider keys reach Secrets Manager as a write-only attribute, never in the plan or the state; raise
+# PROVIDER_KEYS_VERSION to write new keys. Run one deployment at a time (the S3 lock file stops a second one).
+# Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl. No Docker.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TF="$ROOT/03-open-source/04-opentofu-microvm"
+TF="$ROOT/03-open-source/opentofu"
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
 export TF_VAR_region="$AWS_REGION"   # OpenTofu's provider region follows the shell; only us-east-1 is verified
@@ -22,37 +25,37 @@ mask() { sed -E 's/[0-9]{12}/****MASKED****/g'; }
 say() { printf '\n== %s\n' "$*"; }
 tofu_() { (cd "$TF" && tofu "$@") 2>&1 | mask; test "${PIPESTATUS[0]}" -eq 0; }
 
-say "1/6 zips"
+say "1/5 zips"
 PACK="${PACK:-coding}" bash "$ROOT/03-open-source/scripts/package.sh"
 TF_VAR_image_tag="$(cat "$ROOT/03-open-source/.build/image.tag")"
 export TF_VAR_image_tag TF_VAR_pack="${PACK:-coding}"
+# Ephemeral and write-only (variables.tf): read from the environment, never written to disk or argv.
+TF_VAR_provider_keys="$(jq -nc '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}')"
+export TF_VAR_provider_keys TF_VAR_provider_keys_version="${PROVIDER_KEYS_VERSION:-1}"
 
-say "2/6 provider keys (values never printed)"
-tofu_ init -input=false
-tofu_ apply -input=false -auto-approve -target=aws_secretsmanager_secret.provider_keys
-SECRET="$(cd "$TF" && tofu output -raw provider_keys_secret)"
-jq -n '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}' |
-  aws secretsmanager put-secret-value --secret-id "$SECRET" --secret-string file:///dev/stdin >/dev/null
+say "2/5 state in S3"
+[ -f "$TF/backend.hcl" ] || bash "$ROOT/03-open-source/scripts/state-bucket.sh"
+tofu_ init -input=false -lockfile=readonly -backend-config=backend.hcl
 
-say "3/6 sign-in sender: SES must verify EMAIL_SENDER before Cognito can send codes from it"
-# Cognito's email-code sign-in needs a verified SES sender (Cognito "Email settings"). SES mails a link to the
-# address the first time; this step waits for that click (up to 30 minutes) instead of failing later.
-tofu_ apply -input=false -auto-approve -target=aws_sesv2_email_identity.sender
-for _ in $(seq 1 120); do
-  [ "$(aws sesv2 get-email-identity --email-identity "$EMAIL_SENDER" --query VerifiedForSendingStatus --output text)" = True ] && break
-  echo "  waiting: open the email from no-reply-aws@amazon.com in that inbox (check spam) and click the link"
-  sleep 15
-done
-[ "$(aws sesv2 get-email-identity --email-identity "$EMAIL_SENDER" --query VerifiedForSendingStatus --output text)" = True ] ||
-  { echo "the sender is not verified yet: click the SES link, then run this script again" >&2; exit 1; }
+# The page stays up on a re-run: only the first deployment applies without it and checks the denials first.
+PUBLISHED=false
+(cd "$TF" && tofu state list 2>/dev/null | grep -q '^aws_s3_object.config') && PUBLISHED=true
 
-say "4/6 infrastructure and MicroVM image, without the page"
-tofu_ apply -input=false -auto-approve -var publish_web=false
+say "3/5 infrastructure and MicroVM image (publish_web=$PUBLISHED)"
+if ! tofu_ apply -input=false -auto-approve -var publish_web=$PUBLISHED; then
+  # The only expected stop is the SES precondition on the Cognito pool (auth.tf).
+  for _ in $(seq 1 120); do
+    [ "$(aws sesv2 get-email-identity --email-identity "$EMAIL_SENDER" --query VerifiedForSendingStatus --output text 2>/dev/null)" = True ] && break
+    echo "  waiting: open the email from no-reply-aws@amazon.com at $EMAIL_SENDER (check spam) and click the link"
+    sleep 15
+  done
+  tofu_ apply -input=false -auto-approve -var publish_web=$PUBLISHED
+fi
 
-say "5/6 denial checks"
+say "4/5 denial checks"
 bash "$ROOT/03-open-source/scripts/check-denials.sh"
 
-say "6/6 page"
+say "5/5 page"
 tofu_ apply -input=false -auto-approve -var publish_web=true
 echo "Page: $(cd "$TF" && tofu output -raw web_url)"
 echo "Add a user: 03-open-source/scripts/users.sh add <email>  (no password: they sign in with an emailed code)"

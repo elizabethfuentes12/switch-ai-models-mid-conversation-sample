@@ -28,11 +28,11 @@ flowchart LR
 From the repo root:
 
 ```bash
-uv sync --extra dev --extra aws --extra server
-uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv sync --project 01-agent --extra dev --extra aws --extra server
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 # open http://127.0.0.1:8080/   (file:// does not work)
-uv pip install playwright==1.66.1 && .venv/bin/playwright install chromium
-.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo   # live models, costs money
+uv pip install --python 01-agent/.venv/bin/python playwright==1.66.1 && 01-agent/.venv/bin/playwright install chromium
+01-agent/.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo   # live models, costs money
 AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda    # or: agentcore (deploys; ask first)
 ```
 

@@ -127,7 +127,9 @@ async def record_tour(url: str, workdir: Path) -> tuple[Path, list[tuple[float, 
         await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
         for mode in ("toolbox", "builder", "sdk"):
             await page.select_option("#mode", mode)
-            await page.wait_for_function("() => document.querySelectorAll('#tools li').length > 0", timeout=60_000)
+            await page.wait_for_function(
+                "() => document.querySelectorAll('#tools li').length > 0", timeout=60_000
+            )
             await page.wait_for_timeout(3500)
         end = time.monotonic() - t0
         await context.close()

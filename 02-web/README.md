@@ -8,7 +8,7 @@ The same patterns (one static page, one HTTP contract, a JSON config file per de
 
 ## What do I need before I start?
 
-- Python 3.13 and [uv](https://docs.astral.sh/uv/), to run the local server (`uv sync --extra dev --extra aws --extra server` from the repo root).
+- Python 3.13 and [uv](https://docs.astral.sh/uv/), to run the local server (`uv sync --project 01-agent --extra dev --extra aws --extra server` from the repo root).
 - A `.env` file at the repo root with at least one provider key (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`). For Bedrock models, also AWS credentials with Amazon Bedrock model access and `BEDROCK_ENABLED=true` in `.env` (the server does not set it). Never commit this file.
 - A current Chrome, Edge, Firefox or Safari. The page uses `fetch` streams, `crypto.subtle` and `TextDecoderStream`.
 - For the GIF recorder only: Playwright with Chrome, `ffmpeg`, `gifski` and `gifsicle`.
@@ -32,8 +32,8 @@ Model text goes into the page only through `textContent`. A small markdown subse
 The FastAPI server in `03-open-source/server` serves `02-web/` at `/`. From the repo root:
 
 ```bash
-uv sync --extra dev --extra aws --extra server
-uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv sync --project 01-agent --extra dev --extra aws --extra server
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 # open http://127.0.0.1:8080/
 ```
 
@@ -93,7 +93,7 @@ Browser calls to API Gateway and AgentCore need CORS (cross-origin resource shar
 | Laptop | You. The committed file is the default. | `apiBase` `""`, `auth.enabled` `false`. |
 | AWS Lambda behind API Gateway | `04-aws/scripts/deploy-ui.sh lambda` | `apiBase` is the API URL from the `ModelSwapLambda` stack output, `invocationsPath` `/invocations`, Cognito `issuer`, `clientId`, `scope` `openid aws.cognito.signin.user.admin`, `redirectUri` the CloudFront URL, `logoutEndpoint`. |
 | Amazon Bedrock AgentCore Runtime | `04-aws/scripts/deploy-ui.sh agentcore` | `apiBase` `https://bedrock-agentcore.<region>.amazonaws.com`, `invocationsPath` `/runtimes/<url-encoded-runtime-arn>/invocations?qualifier=DEFAULT`, same Cognito values as above. |
-| AWS Lambda MicroVMs | OpenTofu, `aws_s3_object.config` in `03-open-source/04-opentofu-microvm/web.tf` | `invocationsPath` `/invocations`, `broker.url` the broker's `session` route, `broker.proxyPath` `/mvm`, Cognito `issuer`, `clientId`, `scope` `openid email`, `logoutEndpoint`. No `apiBase`: the MicroVM id comes from the broker. |
+| AWS Lambda MicroVMs | OpenTofu, `aws_s3_object.config` in `03-open-source/opentofu/web.tf` | `invocationsPath` `/invocations`, `broker.url` the broker's `session` route, `broker.proxyPath` `/mvm`, Cognito `issuer`, `clientId`, `scope` `openid email`, `logoutEndpoint`. No `apiBase`: the MicroVM id comes from the broker. |
 
 The AWS track command, from the repo root:
 
@@ -160,10 +160,10 @@ To pin exact origins, send a `Content-Security-Policy` HTTP header from the serv
 `demo/record_demo.py` drives the page with Playwright against a running server and live models, and writes one GIF per mode. It makes live model calls, so it costs money; the footer of each answer shows the cost per turn.
 
 ```bash
-uv pip install playwright==1.66.1 && .venv/bin/playwright install chromium     # or use the installed Chrome
+uv pip install --python 01-agent/.venv/bin/python playwright==1.66.1 && 01-agent/.venv/bin/playwright install chromium     # or use the installed Chrome
 # terminal 1: the server from "How do I run it on my laptop?"
 # terminal 2, from the repo root:
-.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
+01-agent/.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
 ```
 
 Options: `--url` (default `http://127.0.0.1:8080`), `--out` (default `images/demo`), `--modes` (default `toolbox,builder,sdk`). Each GIF starts with one turn already in the conversation, then shows two turns on two other models: the divider, the answer from the shared context and the per-model totals. The script speeds up waiting time, encodes at 12 fps and 960 px wide with `gifski`, then runs `gifsicle -O3`. Output: `images/demo/demo-<mode>.gif`.

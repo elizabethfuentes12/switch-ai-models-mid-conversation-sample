@@ -25,7 +25,7 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["01-agent"]
+where = ["."]
 include = ["model_swap*"]
 
 # models.json is read at runtime by registry.py; without this a non-editable install lacks it.
@@ -35,7 +35,7 @@ model_swap = ["models.json"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["01-agent/tests"]
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110

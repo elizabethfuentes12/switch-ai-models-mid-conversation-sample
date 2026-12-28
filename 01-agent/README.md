@@ -17,8 +17,8 @@ The agent is a [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-479
 From the repo root:
 
 ```bash
-uv sync --extra dev --extra aws --extra server
-.venv/bin/pytest          # offline unit tests, a fake model, no network
+uv sync --project 01-agent --extra dev --extra aws --extra server
+(cd 01-agent && .venv/bin/pytest)          # offline unit tests, a fake model, no network
 ```
 
 Then run two turns of one session on two providers. This calls `runner.run_turn`, the same function `01-agent/tests/live_swap.py` calls in process. It needs both keys. The core check it is built from cost under 0.05 USD per run (checked on 2026-12-27):
@@ -26,7 +26,7 @@ Then run two turns of one session on two providers. This calls `runner.run_turn`
 ```bash
 export OPENAI_API_KEY=<your-openai-key>
 export ANTHROPIC_API_KEY=<your-anthropic-key>
-.venv/bin/python - <<'PY'
+01-agent/.venv/bin/python - <<'PY'
 import asyncio
 from model_swap import runner
 
@@ -136,7 +136,7 @@ my-pack/
 
 ```bash
 cp -r 01-agent/packs/travel /path/to/my-pack
-AGENT_PACK_DIR=/path/to/my-pack uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+AGENT_PACK_DIR=/path/to/my-pack uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 ```
 
 - **Tool:** a function with `@tool`, type hints and a docstring. The model reads the docstring and the hints, not the code. `packs/coding/tools/code.py` is the reference:
@@ -225,11 +225,11 @@ Any failure is one `error` event, never an exception. The field list, status cod
 
 | Check | Command | Network | Cost |
 |---|---|---|---|
-| Unit tests | `.venv/bin/pytest` from the repo root | none, a `FakeModel` | none |
-| What the model receives | `.venv/bin/python 01-agent/tests/show_agent.py` | none | none |
-| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py` | providers | cost per run measured on 2026-12-27 |
-| Memory failure modes | `.venv/bin/python 01-agent/tests/live_core.py memory` | providers | same |
-| Ollama failure modes | `.venv/bin/python 01-agent/tests/live_core.py ollama` | providers and a local `ollama` binary | same |
+| Unit tests | `(cd 01-agent && .venv/bin/pytest)` from the repo root | none, a `FakeModel` | none |
+| What the model receives | `01-agent/.venv/bin/python 01-agent/tests/show_agent.py` | none | none |
+| Real model switch | `AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-agent/tests/live_swap.py` | providers | cost per run measured on 2026-12-27 |
+| Memory failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py memory` | providers | same |
+| Ollama failure modes | `01-agent/.venv/bin/python 01-agent/tests/live_core.py ollama` | providers and a local `ollama` binary | same |
 
 `live_swap.py` runs one conversation per mode and moves each turn to the next model of a chain (default: OpenAI, Anthropic, Bedrock, Ollama). It passes only when every turn after the first reports `model_switched`, every model repeats a codeword it was never told directly, the third turn recalls an error line only the first model's tool result held, the builder-mode model loads a skill, and no event carries a credential. The default chain needs Ollama on `127.0.0.1:11434` with `qwen3:4b`; `--models a,b,c,d` (or the `LIVE_MODELS` environment variable, one spec per turn) and `--modes toolbox` narrow it, and `--url <base-url>` (with `AGENT_TOKEN` set to a Cognito access token) runs it against a deployment. `live_core.py ollama` needs the `ollama` binary with `qwen3:4b` pulled, and starts its own server on port 11435, so an Ollama on 11434 is not touched. `show_agent.py` prints each mode's tool names, input schema keys and system prompt size without calling a model.
 

@@ -144,7 +144,7 @@ def test_pack_without_instructions_says_how_to_point_at_one(fakes, monkeypatch, 
 
 
 def test_built_wheel_contains_models_json(tmp_path):
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[1]  # 01-agent: the project with pyproject.toml
     subprocess.run(
         ["uv", "build", "--wheel", "-o", str(tmp_path), str(root)], check=True, capture_output=True
     )

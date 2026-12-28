@@ -7,7 +7,7 @@ It also runs on AWS Lambda behind Amazon API Gateway and on Amazon Bedrock Agent
 default pack makes it a coding assistant; other packs (tools, skills, MCP servers) make it another agent.
 `05-evals` holds Strands Evals SDK experiments for users, not run records. Each app
 folder has its own `README.md` and `images/architecture.png`; `01-agent`, `02-web`, `03-open-source` and `04-aws`
-have their own `AGENTS.md`. `PLAN.md` is the owner's local work list (gitignored, not published); read it before changing scope when it exists.
+have their own `AGENTS.md`. The owner's local work list is `.scratch/PLAN.md` (gitignored, not published); read it before changing scope when it exists.
 
 ```mermaid
 flowchart LR
@@ -28,21 +28,21 @@ flowchart LR
 ## Commands
 
 ```bash
-uv sync --extra dev --extra aws --extra server     # Python 3.13; uv.lock pins every package
-.venv/bin/pytest                                   # offline tests, FakeModel, no network
-.venv/bin/ruff check --fix 01-agent && .venv/bin/ruff format 01-agent
+uv sync --project 01-agent --extra dev --extra aws --extra server --extra evals  # Python 3.13; 01-agent/uv.lock pins every package
+(cd 01-agent && .venv/bin/pytest)                                   # offline tests, FakeModel, no network
+01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .
 gitleaks detect --source . --redact                # before every commit
-uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 # real check: keys in the environment, Bedrock through AWS_PROFILE; skip a local Ollama with a closed port
-AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 .venv/bin/python 01-agent/tests/live_swap.py \
+AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 01-agent/.venv/bin/python 01-agent/tests/live_swap.py \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0
-uv sync --extra evals && cd 05-evals && ../.venv/bin/python context_after_switch.py   # also tools_per_mode.py
-AWS_PROFILE=<your-profile> BEDROCK_ENABLED=true OLLAMA_HOST=http://127.0.0.1:9 .venv/bin/python 05-evals/mode_tokens.py  # tokens per mode, README table
-uv run python images/diagrams.py                   # rebuild every architecture.drawio + .png (needs draw.io desktop)
+cd 05-evals && ../01-agent/.venv/bin/python context_after_switch.py   # also tools_per_mode.py
+AWS_PROFILE=<your-profile> BEDROCK_ENABLED=true OLLAMA_HOST=http://127.0.0.1:9 01-agent/.venv/bin/python 05-evals/mode_tokens.py  # tokens per mode, README table
+uv run --project 01-agent python images/diagrams.py                   # rebuild every architecture.drawio + .png (needs draw.io desktop)
 .scratch/pw-venv/bin/python 02-web/demo/record_demo.py --modes toolbox,builder,sdk,tour   # README GIFs, server running
 ```
 
-Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md` (OpenTofu; the module's own steps in `03-open-source/04-opentofu-microvm/README.md`).
+Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md` (OpenTofu; the module's own steps in `03-open-source/opentofu/README.md`).
 
 ## Conventions
 
@@ -86,6 +86,6 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
 
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
   (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users).
-- Records of live runs: `.runs/` at the repo root, local and gitignored (not published). Docs give the date of a check, never a link to a run.
+- Records of live runs: `.scratch/runs/`, local and gitignored (not published). Docs give the date of a check, never a link to a run.
 - Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, Strands Box on macOS, a scripted
   `live_swap.py --url` against a MicroVM endpoint.

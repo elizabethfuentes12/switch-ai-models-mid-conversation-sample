@@ -17,12 +17,12 @@ Experiments you can run against the sample's agent with the [Strands Evals SDK](
 From the repository root:
 
 ```bash
-uv sync --extra dev --extra evals
+uv sync --project 01-agent --extra dev --extra evals
 export OPENAI_API_KEY=... ANTHROPIC_API_KEY=...
 cd 05-evals
-../.venv/bin/python context_after_switch.py
-../.venv/bin/python tools_per_mode.py
-../.venv/bin/python mode_tokens.py
+../01-agent/.venv/bin/python context_after_switch.py
+../01-agent/.venv/bin/python tools_per_mode.py
+../01-agent/.venv/bin/python mode_tokens.py
 ```
 
 All three take `--models` with a comma-separated list of model specs from `01-agent/model_swap/models.json`. Bedrock models need `AWS_PROFILE`, `AWS_REGION` and `BEDROCK_ENABLED=true`; Ollama models need Ollama on `127.0.0.1:11434`.

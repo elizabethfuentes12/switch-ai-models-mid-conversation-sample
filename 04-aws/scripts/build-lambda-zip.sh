@@ -9,7 +9,7 @@ TARGET=lambda; [ "${1:-}" = "--agentcore" ] && TARGET=agentcore
 OUT="04-aws/build/$TARGET"
 rm -rf "$OUT" && mkdir -p "$OUT"
 
-# 1. Pinned dependencies from uv.lock: core + the `aws` extra, never the `server` extra, and never
+# 1. Pinned dependencies from 01-agent/uv.lock: core + the `aws` extra, never the `server` extra, and never
 #    FastAPI (the AWS track uses a plain Lambda handler / the AgentCore entrypoint). AgentCore gets
 #    uvicorn from bedrock-agentcore.
 REQ=$(mktemp)
@@ -18,7 +18,7 @@ if [ "$TARGET" = lambda ]; then
   EXCLUDES+=(--no-emit-package watchfiles --no-emit-package httptools
              --no-emit-package uvloop --no-emit-package websockets --no-emit-package bedrock-agentcore)
 fi
-uv export --frozen --no-dev --extra aws --no-emit-project --no-hashes "${EXCLUDES[@]}" \
+uv export --project 01-agent --frozen --no-dev --extra aws --no-emit-project --no-hashes "${EXCLUDES[@]}" \
   | grep -v '^#' | sed 's/ *#.*//' | grep -v '^ *$' > "$REQ"
 if [ "$TARGET" = lambda ]; then
   uv pip install --quiet --target "$OUT" --python-platform aarch64-manylinux_2_28 --python-version 3.13 \
@@ -36,12 +36,12 @@ rm -f "$REQ"
 
 # 2. The core package as a wheel (pure Python), then the pack and the adapter.
 WHEEL_DIR=$(mktemp -d)
-uv build --quiet --wheel --out-dir "$WHEEL_DIR" .
+uv build --quiet --wheel --out-dir "$WHEEL_DIR" 01-agent
 uv pip install --quiet --target "$OUT" --python-platform aarch64-manylinux_2_28 --python-version 3.13 \
   --no-deps "$WHEEL_DIR"/model_swap-*.whl
 rm -rf "$WHEEL_DIR"
 # The pack the agent code would load on a laptop: AGENT_PACK_DIR, else packs/$AGENT_PACK (model_swap.agent.pack_dir).
-PACK=$(.venv/bin/python -c "import sys; sys.path.insert(0, '01-agent'); from model_swap.agent import pack_dir; print(pack_dir())")
+PACK=$(01-agent/.venv/bin/python -c "import sys; sys.path.insert(0, '01-agent'); from model_swap.agent import pack_dir; print(pack_dir())")
 cp -R "$PACK" "$OUT/pack"
 echo "pack: $(basename "$PACK")"
 if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/"

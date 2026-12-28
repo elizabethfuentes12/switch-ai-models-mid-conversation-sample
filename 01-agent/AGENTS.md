@@ -18,6 +18,7 @@ flowchart LR
 
 ## Key files
 
+- `pyproject.toml`, `uv.lock`: the Python project of the whole repo (extras `server`, `aws`, `dev`, `evals`) and the ruff config; the venv is `01-agent/.venv`. Run tools from the repo root with `--project 01-agent` or `--config 01-agent/pyproject.toml`.
 - `model_swap/registry.py`: allowlist (`models.json`), builders, `UserChoice`, `build_router()`.
 - `model_swap/runner.py`: `run_turn`, limits, redaction, wire events. `api.py` is the contract in `docs/API.md`.
 - `packs/<name>/`: `instructions.md`, `tools/*.py`, `skills/<name>/SKILL.md`, optional `mcp.json`.
@@ -29,12 +30,12 @@ flowchart LR
 From the repo root:
 
 ```bash
-uv sync --extra dev --extra aws --extra server
-.venv/bin/pytest                                  # must pass; FakeModel, no network
+uv sync --project 01-agent --extra dev --extra aws --extra server
+(cd 01-agent && .venv/bin/pytest)                                  # must pass; FakeModel, no network
 ruff check --fix 01-agent && ruff format 01-agent # must be clean
-.venv/bin/python 01-agent/tests/show_agent.py     # what the model receives per mode
+01-agent/.venv/bin/python 01-agent/tests/show_agent.py     # what the model receives per mode
 # live check (costs money, needs keys, AWS_PROFILE and BEDROCK_ENABLED handled by the script):
-AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 .venv/bin/python 01-agent/tests/live_swap.py \
+AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-agent/tests/live_swap.py \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0
 ```
 

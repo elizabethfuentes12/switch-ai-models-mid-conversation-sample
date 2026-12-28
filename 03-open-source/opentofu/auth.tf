@@ -6,6 +6,15 @@
 # No self sign-up, no MFA (a demo; OTP sign-in is not compatible with required MFA).
 
 resource "aws_cognito_user_pool" "this" {
+  # Cognito can send codes only from a verified SES sender. Until the link SES emailed is clicked, the apply
+  # stops here with this message; run it again after the click.
+  lifecycle {
+    precondition {
+      condition     = aws_sesv2_email_identity.sender.verified_for_sending_status
+      error_message = "The SES sender is not verified yet: click the link SES emailed to that address, then run tofu apply again."
+    }
+  }
+
   name                     = var.name
   deletion_protection      = "INACTIVE"
   username_attributes      = ["email"]

@@ -27,19 +27,20 @@ flowchart LR
 - `server/app.py`: only calls `model_swap.api.handle`. Owner is `local` on a laptop; in a MicroVM `AGENT_OWNER=""` and the `run` hook sets it once (turns get 503 until then).
 - `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process).
 - `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put).
-- `04-opentofu-microvm/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
+- `opentofu/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
 
 ## Commands
 
 ```bash
 # Deploy (one at a time; waits for you to click the SES verification link)
 AWS_PROFILE=<your-profile> EMAIL_SENDER=<you@example.com> OPENAI_API_KEY=... ANTHROPIC_API_KEY=... [PACK=coding] 03-open-source/scripts/deploy-microvm.sh
+AWS_PROFILE=<your-profile> 03-open-source/scripts/state-bucket.sh    # once per account: S3 state bucket + opentofu/backend.hcl
 03-open-source/scripts/package.sh                                   # zips only; tofu reads .build/ even for destroy
 AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh  # 7 checks
 03-open-source/scripts/users.sh add|delete <email>                  # no password, emailed code
 03-open-source/scripts/users.sh test-token <name>                   # prints an access token; never paste it
-uv run uvicorn --env-file .env --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
-cd 03-open-source/04-opentofu-microvm && tofu fmt -check && tofu validate
+uv run --project 01-agent uvicorn --env-file .env --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
+cd 03-open-source/opentofu && tofu fmt -check && tofu validate
 ```
 
 Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, uv. No Docker. Destroy steps: README, "How do I remove it?".
@@ -57,7 +58,8 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, uv. No Docker. De
 - `main.py` flushes agents through `runner._CACHE` and `runner.reset_cache()`; change both together if `runner` gains a public shutdown.
 - `AdditionalOsCapabilities = []` in `image.tf` is accepted by CloudFormation but the docs list only `["ALL"]`. If a service version rejects `[]`, use `["ALL"]` and say so in the README.
 - Hook timeouts: ready and validate 600 s, run/resume/suspend/terminate 30 s.
-- Two `tofu apply` on one state fail on the state lock. The state is local and gitignored: never delete or move `terraform.tfstate*` or `.terraform/`.
+- State: S3 bucket from `scripts/state-bucket.sh` (versioned, encrypted, TLS only), `backend.hcl` gitignored, native S3 lock file. Never delete the state bucket while resources exist.
+- Provider keys: `TF_VAR_provider_keys` (ephemeral) into `secret_string_wo`; raise `provider_keys_version` (`PROVIDER_KEYS_VERSION`) to write new ones. No `-target` in the deploy: the SES wait is a precondition on the pool.
 - A user created before the passwordless change keeps a password: delete and re-add it.
 - `users.sh test-token` keeps the `<name>/test-users` secret outside OpenTofu; delete it by hand on teardown.
 - Conversations live on the MicroVM disk (`SESSION_STORE=file`, `MEMORY_STORE=file`) and end with the MicroVM (at most 8 h).

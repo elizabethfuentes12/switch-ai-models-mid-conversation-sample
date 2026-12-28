@@ -69,10 +69,10 @@ Each GIF is one real conversation in the web UI: a project is under way, then tw
 Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), an OpenAI and an Anthropic API key. Amazon Bedrock models need AWS credentials and `BEDROCK_ENABLED=true`; a local [Ollama](https://ollama.com) is optional. Models without a credential or host show as unavailable.
 
 ```bash
-uv sync --extra dev --extra aws --extra server     # uv.lock pins every package
-.venv/bin/pytest                                   # offline tests with a fake model, no network
+uv sync --project 01-agent --extra dev --extra aws --extra server     # 01-agent/uv.lock pins every package
+(cd 01-agent && .venv/bin/pytest)                                   # offline tests with a fake model, no network
 printf 'OPENAI_API_KEY=<your-key>\nANTHROPIC_API_KEY=<your-key>\nBEDROCK_ENABLED=true\n' > .env
-uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 ```
 
 Open http://127.0.0.1:8080, pick a model, send a message, pick another model and ask about the first answer.

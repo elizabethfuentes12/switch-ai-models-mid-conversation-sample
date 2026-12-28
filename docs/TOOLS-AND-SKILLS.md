@@ -32,7 +32,7 @@ was not run says so.
 
 ## How do the three modes differ?
 
-Read from `01-agent/model_swap/agent.py`. `uv run python 01-agent/tests/show_agent.py` prints the tool names, input
+Read from `01-agent/model_swap/agent.py`. `uv run --project 01-agent python 01-agent/tests/show_agent.py` prints the tool names, input
 schema keys and system prompt size of each mode offline.
 
 | | Toolbox | Builder | SDK Agent |

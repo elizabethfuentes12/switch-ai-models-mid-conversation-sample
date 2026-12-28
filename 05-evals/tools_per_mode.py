@@ -4,7 +4,7 @@ Toolbox and SDK have the pack's ``check_python_syntax`` tool, so a syntax questi
 the pack's skills instead, so a code review should load one through the harness ``skills`` tool. ``ToolCalled``
 reads the list of tools the model called, with no LLM judge.
 
-    .venv/bin/python 05-evals/tools_per_mode.py [--models openai/gpt-6-luna,anthropic/claude-haiku-5-5]
+    01-agent/.venv/bin/python 05-evals/tools_per_mode.py [--models openai/gpt-6-luna,anthropic/claude-haiku-5-5]
 """
 
 import argparse

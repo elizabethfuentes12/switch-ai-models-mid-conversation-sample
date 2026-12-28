@@ -22,7 +22,7 @@ The included deployment gives each user an isolated MicroVM with the model kept 
 | `server/app.py` | FastAPI adapter: `POST /invocations` (server-sent events, SSE) and `GET /ping`. Used inside the MicroVM and for the laptop run. |
 | `microvm/` | The MicroVM image: `Dockerfile`, `start.sh` (Ollama, then the agent), `main.py` (app on port 8080, lifecycle hooks on port 9000). |
 | `broker/handler.py` | The AWS Lambda function that finds or starts the caller's MicroVM and issues a token. |
-| `04-opentofu-microvm/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. Its own [README](04-opentofu-microvm/README.md) lists each file and the steps by hand. |
+| `opentofu/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. Its own [README](opentofu/README.md) lists each file and the steps by hand. |
 | `scripts/` | `package.sh`, `deploy-microvm.sh`, `check-denials.sh`, `users.sh`. |
 
 ## Can it run on another container platform?
@@ -31,10 +31,10 @@ Yes. The app stack is portable, and only the hosting around it is specific to La
 
 | Piece | Portable | What it needs |
 |---|---|---|
-| `server/app.py` with the agent (`01-agent`) and the pack | yes, any container | Python 3.13, `uv sync --extra server`, `AGENT_PACK_DIR`, the provider keys as environment variables |
+| `server/app.py` with the agent (`01-agent`) and the pack | yes, any container | Python 3.13, `uv sync --project 01-agent --extra server`, `AGENT_PACK_DIR`, the provider keys as environment variables |
 | Ollama with `qwen3:4b` | yes, any container (the official `ollama/ollama` image) | enough memory for the model, `OLLAMA_NUM_CTX` 16384 on the agent side |
 | Sessions and memory (`SESSION_STORE=file`, `MEMORY_STORE=file`) | yes | a writable volume at `AGENT_STATE_DIR` |
-| `microvm/main.py` (lifecycle hooks on port 9000), the AL2023 MicroVM base image, `broker/`, `04-opentofu-microvm/` | no | Lambda MicroVMs, Cognito and the rest of this OpenTofu module |
+| `microvm/main.py` (lifecycle hooks on port 9000), the AL2023 MicroVM base image, `broker/`, `opentofu/` | no | Lambda MicroVMs, Cognito and the rest of this OpenTofu module |
 
 On another platform the agent container runs the same command as on a laptop, and Ollama runs as a second container or a sidecar:
 
@@ -64,21 +64,20 @@ One script runs the whole order. It prints no key and masks 12-digit numbers.
 ```bash
 export AWS_PROFILE=<your-profile>
 export EMAIL_SENDER=<you@example.com>
-export OPENAI_API_KEY=...        # stored in AWS Secrets Manager, never in the state
+export OPENAI_API_KEY=...        # sent to AWS Secrets Manager, never in the plan or the state
 export ANTHROPIC_API_KEY=...
 03-open-source/scripts/deploy-microvm.sh        # PACK=travel to use the other pack
 ```
 
 A pack is the folder of instructions, tools and skills the agent loads (`01-agent/packs/`). Steps of `deploy-microvm.sh`:
 
-1. `package.sh` builds `.build/image.zip` (Dockerfile, `model_swap`, the pack, `server/app.py`, `microvm/`), `.build/image.tag` and `.build/broker.zip` (handler plus the `boto3` version pinned in `uv.lock`).
-2. `tofu apply -target` creates the provider-keys secret, then the script writes the keys into it through stdin.
-3. `tofu apply -target` creates the SES identity of `EMAIL_SENDER`. SES emails a verification link to that address (sender `no-reply-aws@amazon.com`; check spam). **Click that link.** The script waits up to 30 minutes, because Cognito can send codes only from a verified address. If you click later, run the script again.
-4. `tofu apply -var publish_web=false` creates everything except the page: Cognito with the email-code sign-in, the broker and the MicroVM image.
-5. `check-denials.sh` runs the seven checks below. The page is not published if one fails.
-6. `tofu apply -var publish_web=true` uploads `index.html`, `app.js`, `style.css` and a `config.json` with the broker URL and the sign-in settings (nothing secret). The script prints the page URL.
+1. `package.sh` builds `.build/image.zip` (Dockerfile, `model_swap`, the pack, `server/app.py`, `microvm/`), `.build/image.tag` and `.build/broker.zip` (handler plus the `boto3` version pinned in `01-agent/uv.lock`).
+2. `state-bucket.sh` creates the S3 bucket for the OpenTofu state once per account (versioned, encrypted, private, TLS only), then `tofu init` uses it.
+3. `tofu apply` creates everything except the page: the provider-keys secret (the keys go in as a write-only attribute, never in the plan or the state), the SES identity of `EMAIL_SENDER`, Cognito, the broker and the MicroVM image. On the first run SES emails a verification link to that address (sender `no-reply-aws@amazon.com`; check spam) and the apply stops at the Cognito pool until the address is verified. **Click that link.** The script waits up to 30 minutes and applies again.
+4. `check-denials.sh` runs the seven access checks. The page is not published if one fails.
+5. `tofu apply -var publish_web=true` uploads `index.html`, `app.js`, `style.css` and a `config.json` with the broker URL and the sign-in settings (nothing secret). The script prints the page URL. On a re-run the page stays up during the whole deployment.
 
-Run one deployment at a time: two applies on the same local state fail with "Error acquiring the state lock". The ready hook times out after 600 s, so a broken image fails early.
+To write new provider keys, run the script again with `PROVIDER_KEYS_VERSION=2` (then 3, and so on). Run one deployment at a time: the S3 lock file makes a second one wait. The ready hook times out after 600 s, so a broken image fails early. The module's own steps are in [`opentofu/README.md`](opentofu/README.md).
 
 ### How do I sign in?
 
@@ -142,8 +141,8 @@ To try a model switch, open the page URL that `deploy-microvm.sh` prints, sign i
 The agent runs on a laptop without any AWS resource and with Ollama left off. Bedrock models also need AWS credentials and `BEDROCK_ENABLED=true` in `.env`.
 
 ```bash
-uv sync --extra dev --extra aws --extra server
-uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv sync --project 01-agent --extra dev --extra aws --extra server
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 ```
 
 The server follows the `POST /invocations` and `GET /ping` contract of the [Strands deployment guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_kubernetes/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Run one uvicorn process only: sessions are in memory.
@@ -159,20 +158,20 @@ The numbers change, so read the official pages: [AWS Lambda pricing](https://aws
 
 ## How do I remove it?
 
-Back up the OpenTofu state first. It is local and gitignored, and losing it leaves resources that you must delete by hand.
+The state is in the S3 bucket that `state-bucket.sh` made, with versioning, so every earlier state can be restored.
 
 ```bash
-cp 03-open-source/04-opentofu-microvm/terraform.tfstate ~/model-swap-mvm-state.backup
 export AWS_PROFILE=<your-profile>
 aws lambda-microvms list-microvms        # terminate any that run before the image is deleted
 03-open-source/scripts/package.sh        # destroy still reads the two zips
-cd 03-open-source/04-opentofu-microvm
+cd 03-open-source/opentofu
+tofu init -lockfile=readonly -backend-config=backend.hcl
 TF_VAR_email_sender=<you@example.com> TF_VAR_image_tag="$(cat ../.build/image.tag)" tofu destroy
 # users.sh test-token created this secret outside OpenTofu:
 aws secretsmanager delete-secret --secret-id model-swap-mvm/test-users --force-delete-without-recovery
 ```
 
-Both S3 buckets use `force_destroy`, and the provider-keys secret has no recovery window, so the keys are deleted at once. If the destroy fails on the image stack while a build is still running, wait for the build to end and run it again.
+Both S3 buckets of the module use `force_destroy`, and the provider-keys secret has no recovery window, so the keys are deleted at once. The state bucket stays: delete it by hand (all versions first) when nothing else uses it. If the destroy fails on the image stack while a build is still running, wait for the build to end and run it again.
 
 ## Troubleshooting
 
@@ -182,7 +181,8 @@ Both S3 buckets use `force_destroy`, and the provider-keys secret has no recover
 | Rollback of the image stack fails with `GeneralServiceException` | Delete was refused while a build ran. Wait until the image build ends, then run `aws cloudformation delete-stack` again, or delete the image with `aws lambda-microvms delete-microvm-image`. |
 | Broker log shows `AccessDeniedException` on `RunMicrovm` | The broker role needs `lambda:PassNetworkConnector` on the `HTTP_INGRESS` and `INTERNET_EGRESS` connectors. It is in `iam.tf` ([Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awslambda.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)); the MicroVMs guide's permission table does not list it. |
 | The sign-in page asks for email and password | The pool still allows only `PASSWORD`: the passwordless apply did not run, usually because the SES sender was not verified. Verify the sender, run `deploy-microvm.sh` again, then delete and re-add the user with `users.sh`. |
-| `Error acquiring the state lock` | Another `tofu apply` runs on the same state. Wait for it to finish. |
+| `Error acquiring the state lock` | Another `tofu apply` runs on the same state (the S3 lock file). Wait for it to finish. |
+| "The SES sender is not verified yet" | Click the link SES emailed to `EMAIL_SENDER`, then run the apply or the script again. |
 | No sign-in code arrives | The sender address is not verified in SES, or the recipient is not verified while SES is in the sandbox. Check the SES console and the spam folder. |
 | `502 could not reach your MicroVM` | The broker log group `/aws/lambda/model-swap-mvm-broker` names the failed call and AWS's message. |
 | `503 your MicroVM is not ready` | The MicroVM is still `PENDING`. Retry in a few seconds. |

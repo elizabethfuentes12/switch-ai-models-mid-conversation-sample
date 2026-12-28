@@ -3,7 +3,7 @@
 One case per mode and pair of models. Turn 1 goes to the first model and gives it a codeword. Turn 2 goes to
 the second model in the same conversation and asks for it. ``Contains`` scores the answer, with no LLM judge.
 
-    .venv/bin/python 05-evals/context_after_switch.py [--models openai/gpt-6-luna,anthropic/claude-haiku-5-5]
+    01-agent/.venv/bin/python 05-evals/context_after_switch.py [--models openai/gpt-6-luna,anthropic/claude-haiku-5-5]
 """
 
 import argparse

@@ -21,7 +21,7 @@ The agent is the one in [`../01-agent`](../01-agent) with its default pack, `cod
 - An AWS account, a profile for it in `AWS_PROFILE`, and Amazon Bedrock access to the models in [`01-agent/model_swap/models.json`](../01-agent/model_swap/models.json) in `us-east-1`.
 - An OpenAI API key and an Anthropic API key (stored in Secrets Manager by a script, never in code).
 - Python 3.13, [`uv`](https://docs.astral.sh/uv/), Node.js with the AWS CDK CLI (`cdk`), the AWS CLI (`deploy-ui.sh` uses `aws s3 sync`), `curl` and `shasum`.
-- The repo environment, because `build-lambda-zip.sh` imports the core package from `.venv/bin/python` at the repo root: run `uv sync --extra dev --extra aws --extra server` once from the repo root.
+- The repo environment, because `build-lambda-zip.sh` imports the core package from `01-agent/.venv/bin/python` at the repo root: run `uv sync --project 01-agent --extra dev --extra aws --extra server` once from the repo root.
 - A CDK bootstrapped account (`cdk bootstrap`, see [bootstrapping](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). Do not export `AWS_ACCESS_KEY_ID` of another account.
 - For traces on AgentCore: CloudWatch [Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) turned on in the account (AgentCore traces need it).
 
@@ -97,7 +97,7 @@ Then, with either `URL`:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/invocations -d '{"action":"models"}'   # no token: 401
-.venv/bin/python 01-agent/tests/live_swap.py --url $URL \
+01-agent/.venv/bin/python 01-agent/tests/live_swap.py --url $URL \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0
 ```
 
@@ -200,7 +200,7 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 |---------|------------|
 | `cdk deploy` or `cdk destroy` in `02-lambda` exits with "set OTEL_LAYER_ARN" | Export the ADOT Python layer ARN for your Region before any `cdk` command in that folder. |
 | `cdk` in `02-lambda` or `03-agentcore` exits with "run `bash 04-aws/scripts/build-lambda-zip.sh` first" | Build the package for that stack (`--agentcore` for AgentCore), then run `cdk` again. |
-| `build-lambda-zip.sh` fails on `.venv/bin/python` | Run `uv sync --extra dev --extra aws --extra server` from the repo root. |
+| `build-lambda-zip.sh` fails on `01-agent/.venv/bin/python` | Run `uv sync --project 01-agent --extra dev --extra aws --extra server` from the repo root. |
 | Every request returns 401 | The token is missing, expired (one hour) or an ID token. Run `get-token.py` again and send it as `Authorization: Bearer`. |
 | OpenAI or Anthropic models are missing or fail | The provider-keys secret may still hold `REPLACE_ME`. Run `set-provider-keys.py`. |
 | Lambda answers `stop_reason: "cancelled"` | The turn hit the 25 s deadline. Use the AgentCore deployment. |

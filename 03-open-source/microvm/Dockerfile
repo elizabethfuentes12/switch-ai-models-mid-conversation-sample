@@ -1,7 +1,7 @@
 # The Lambda MicroVM image: the agent (FastAPI adapter + hooks, microvm/main.py) and Ollama with qwen3:4b.
 # Lambda runs this file in AWS from the zip that scripts/package.sh makes, so no local Docker is needed
 # ("MicroVM images" > "How Lambda builds a MicroVM image"). Zip layout: this Dockerfile at the root, then
-# pyproject.toml, uv.lock, 01-agent/model_swap, pack/, server/app.py, microvm/.
+# pyproject.toml and uv.lock (from 01-agent), model_swap/, pack/, server/app.py, microvm/.
 #
 # Container base: the Lambda AL2023 image, whose OpenSSL is the snapshot-safe build ("Working with
 # snapshots" > "Handling uniqueness"). Python is the distribution's python3.13, linked to that OpenSSL.
@@ -43,11 +43,11 @@ RUN mkdir -p /opt/ollama/models \
 # The agent: dependencies from uv.lock, no dev tools, the package installed into the venv.
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-COPY 01-agent/model_swap ./01-agent/model_swap
+COPY model_swap ./model_swap
 RUN python3.13 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv==0.8.14 \
  && UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     /opt/uv/bin/uv sync --frozen --no-dev --no-editable --extra server --python /usr/bin/python3.13 \
- && rm -rf /opt/uv /root/.cache /app/01-agent
+ && rm -rf /opt/uv /root/.cache /app/model_swap
 COPY pack /app/pack
 COPY server/app.py /app/server/app.py
 COPY microvm/main.py microvm/start.sh /app/microvm/

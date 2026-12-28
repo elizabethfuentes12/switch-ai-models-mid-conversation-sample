@@ -12,7 +12,7 @@
 # test-token signs in with AdminInitiateAuth on the "ops" client, which needs IAM credentials of the account.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-TF="$ROOT/03-open-source/04-opentofu-microvm"
+TF="$ROOT/03-open-source/opentofu"
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 out() { (cd "$TF" && tofu output -raw "$1"); }
 POOL="$(out user_pool_id)"
