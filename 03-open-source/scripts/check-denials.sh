@@ -8,6 +8,8 @@
 #   MicroVM, a's token on port 9000 (the hooks)    -> 403
 #   MicroVM of a, b's token                        -> 403
 #   MicroVM of a, a's token, GET /ping             -> 200
+#   tools MicroVM, no token / a's token            -> 403 (a's token is scoped to a's MicroVM)
+#   MicroVM of a lists the tools MicroVM's tools   -> its agent reached the tools MicroVM (no model call)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TF="$ROOT/03-open-source/opentofu"
@@ -41,4 +43,18 @@ expect "MicroVM without a token" 403 "$(code "$EA/ping")"
 expect "MicroVM hooks port with a user token" 403 "$(code -H "X-aws-proxy-auth: $TA" -H 'X-aws-proxy-port: 9000' -X POST "$EA/aws/lambda-microvms/runtime/v1/run")"
 expect "MicroVM of user a with user b's token" 403 "$(code -H "X-aws-proxy-auth: $TB" "$EA/ping")"
 expect "MicroVM of user a with a's token" 200 "$(code -H "X-aws-proxy-auth: $TA" "$EA/ping")"
+
+# The shared tools MicroVM, recorded by the broker under #tools in the users table (read-only lookup).
+ET="https://$(aws dynamodb get-item --table-name "${NAME:-model-swap-mvm}-users" --key '{"sub":{"S":"#tools"}}' \
+  --query 'Item.endpoint.S' --output text)"
+expect "tools MicroVM without a token" 403 "$(code -H 'X-aws-proxy-port: 3000' "$ET/mcp")"
+expect "tools MicroVM with user a's token" 403 "$(code -H "X-aws-proxy-auth: $TA" -H 'X-aws-proxy-port: 3000' "$ET/mcp")"
+for _ in 1 2 3 4 5 6; do # a MicroVM the broker just replaced may still be starting
+  tools="$(curl -s --max-time 120 -H "X-aws-proxy-auth: $TA" -H 'content-type: application/json' -X POST "$EA/invocations" \
+    -d '{"action":"agent","mode":"toolbox"}' | sed -n 's/^data: //p' | jq -r 'select(.type=="agent") | .tools[].name' 2>/dev/null)"
+  [ -n "$tools" ] && break
+  sleep 10
+done
+expect "agent of a gets check_python_syntax from the tools MicroVM" yes \
+  "$(grep -q 'tools_pack_check_python_syntax' <<<"$tools" && echo yes || echo no)"
 exit "$fail"

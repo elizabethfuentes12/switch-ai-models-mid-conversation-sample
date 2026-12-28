@@ -50,7 +50,7 @@ RUN python3.13 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv==0.8
  && rm -rf /opt/uv /root/.cache /app/model_swap
 COPY pack /app/pack
 COPY server/app.py /app/server/app.py
-COPY microvm/main.py microvm/start.sh /app/microvm/
+COPY microvm/main.py microvm/start.sh microvm/mcp.json /app/microvm/
 RUN chmod 0755 /app/microvm/start.sh && mkdir -p /data/agent && chown -R 10001:10001 /data
 
 # Conversations and long-term memory on this MicroVM's disk (SESSION_STORE / MEMORY_STORE, 01-agent state.py).

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from conftest import collect
-from model_swap.agent import _mcp_config, build_agent, pack_dir
+from model_swap.agent import _mcp_config, _pack_tools, build_agent, pack_dir
 from strands.tools.mcp import MCPClient
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
@@ -60,6 +60,13 @@ def test_agent_mcp_config_points_at_the_gateway(fakes, monkeypatch):
         MCPClient.load_servers(_mcp_config(CODING), continue_on_error=True)
     monkeypatch.setenv("AGENT_MCP", "off")
     assert _mcp_config(CODING) is None  # off wins over the override
+
+
+def test_pack_tools_off_leaves_the_tools_to_the_gateway(monkeypatch):
+    monkeypatch.setenv("AGENT_PACK_TOOLS", "off")
+    assert _pack_tools(CODING) == []
+    monkeypatch.setenv("AGENT_PACK_TOOLS", "on")
+    assert [t.tool_name for t in _pack_tools(CODING)] == ["check_python_syntax"]
 
 
 def test_gateway_allow_list_matches_the_pack():

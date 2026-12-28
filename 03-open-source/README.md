@@ -17,10 +17,10 @@ This folder holds the open-source stack: the Strands Agents harness agent (calle
 | Path | What it is |
 |---|---|
 | `server/app.py` | FastAPI adapter: `POST /invocations` (server-sent events, SSE) and `GET /ping`. Used inside the MicroVM and for the laptop run. |
-| `microvm/` | The MicroVM image: `Dockerfile`, `start.sh` (Ollama, then the agent), `main.py` (app on port 8080, lifecycle hooks on port 9000). |
-| `broker/handler.py` | The AWS Lambda function that finds or starts the caller's MicroVM and issues a token. |
-| `opentofu/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. Its own [README](opentofu/README.md) lists each file and the steps by hand. |
-| `gateway/` | `config.yaml` for agentgateway (the MCP servers it serves) and the `mcp.json` that points the agent at it. |
+| `microvm/` | The agent MicroVM image: `Dockerfile`, `start.sh` (Ollama, then the agent), `main.py` (app on port 8080, lifecycle hooks on port 9000, the tools MicroVM token), `mcp.json` (the agent's entry for the tools MicroVM). |
+| `broker/handler.py` | The AWS Lambda function that finds or starts the caller's MicroVM and issues a token, and keeps the shared tools MicroVM alive. |
+| `opentofu/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, the agent and tools MicroVM images, CloudFront and S3. Its own [README](opentofu/README.md) lists each file and the steps by hand. |
+| `gateway/` | The tools service: `config.yaml` for agentgateway, `pack_server.py` (the pack's `@tool` functions as an MCP server), `mcp.json` (the agent's entry on a laptop), and its container image (`Dockerfile`, `start.sh`, `hooks.py` for the MicroVM build). |
 | `scripts/` | `gateway.sh`, `state-bucket.sh`, `package.sh`, `deploy-microvm.sh`, `check-denials.sh`, `users.sh`. |
 
 
@@ -36,28 +36,43 @@ uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host
 The server follows the `POST /invocations` and `GET /ping` contract of the [Strands deployment guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_kubernetes/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Run one uvicorn process only: sessions are in memory.
 
 
-## How do I put the MCP servers behind agentgateway?
+## How do the tools reach the agent?
 
-[agentgateway](https://agentgateway.dev/docs/standalone/latest/) is an open-source gateway (Apache-2.0) of the [Agentic AI Foundation](https://aaif.io/about/). It serves several MCP servers as one MCP endpoint ([virtual MCP](https://agentgateway.dev/docs/standalone/latest/integrations/mcp/servers/virtual/)), so the MCP servers live in the gateway's config instead of in the agent's pack. `gateway/config.yaml` serves the three servers of the coding pack, keeps the AWS Knowledge allow-list of two tools as an [`mcpAuthorization`](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/authorization/mcp-authz/) rule, listens on `127.0.0.1` only and turns its admin UI off. The agent on the same machine is its only client, so it needs no sign-in. The gateway runs on a laptop; the MicroVM image and the AWS stacks do not include it and read the pack's `mcp.json`.
+[agentgateway](https://agentgateway.dev/docs/standalone/latest/) (Apache-2.0, [Agentic AI Foundation](https://aaif.io/about/)) is the agent's only source of tools. It serves several MCP servers as one MCP endpoint ([virtual MCP](https://agentgateway.dev/docs/standalone/latest/integrations/mcp/servers/virtual/)): the pack's `@tool` functions, which it starts as a local MCP server over [stdio](https://agentgateway.dev/docs/standalone/latest/integrations/mcp/servers/stdio/) (`gateway/pack_server.py`, the official MCP Python SDK), and the pack's three remote MCP servers. The AWS Knowledge allow-list of two tools is an [`mcpAuthorization`](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/authorization/mcp-authz/) rule. The agent runs with `AGENT_PACK_TOOLS=off` and `AGENT_MCP_CONFIG` pointing at one server entry, the gateway; Strands fills its `${VAR}` values from the environment ([MCP transports](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). The agent sees eight tools named `tools_<target>_<tool>`, for example `tools_pack_check_python_syntax`. The entry sets `"continue_on_error": false`, so a gateway that is down fails the turn instead of running without tools.
+
+| Where | How the gateway runs | How the agent reaches it |
+|---|---|---|
+| Laptop | `scripts/gateway.sh` (pinned v1.8.1, sha256 checked), `127.0.0.1:3000`, no sign-in | `gateway/mcp.json` with `MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp` |
+| Any container platform | the image of `gateway/Dockerfile` on port 3000; keep it on a private network or add [agentgateway JWT auth](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/authentication/jwt-authn/) | `gateway/mcp.json` with `MCP_GATEWAY_URL` set to it (not tested outside the two rows below) |
+| AWS Lambda MicroVMs | one shared tools MicroVM of the same image, run by the broker (`opentofu/tools.tf`) | `microvm/mcp.json`: the tools MicroVM endpoint and a token that each agent MicroVM mints for port 3000 (`microvm/main.py`) |
 
 ```bash
-03-open-source/scripts/gateway.sh      # downloads agentgateway v1.8.1 once, checks its sha256, runs it
+03-open-source/scripts/gateway.sh      # laptop: the gateway, with the pack target
 # second terminal
-AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp \
+AGENT_PACK_TOOLS=off AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp \
   uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
 ```
 
-`AGENT_MCP_CONFIG` replaces the pack's `mcp.json` with `gateway/mcp.json`, one server entry whose `url` is `${MCP_GATEWAY_URL}`; Strands fills `${VAR}` from the environment ([MCP transports](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). The agent sees the same seven tools, named `tools_<target>_<tool>`. The entry sets `"continue_on_error": false`, so an unset `MCP_GATEWAY_URL` or a gateway that is down fails the turn with an error instead of running without MCP tools.
+### How do I add a tool or an MCP server?
 
-To add an MCP server, add a target to `gateway/config.yaml`:
+- **A tool:** a `.py` file with a `@tool` function in the pack's `tools/` folder. `pack_server.py` serves every public file there, with the same rules as the agent.
+- **An MCP server:** a target in `gateway/config.yaml`:
 
-```yaml
-  - name: myserver          # letters and digits only: a `-` in a tool name breaks programmatic_tool_caller code
-    mcp:
-      host: https://example.com/mcp
-```
+  ```yaml
+    - name: myserver          # letters and digits only: a `-` in a tool name breaks programmatic_tool_caller code
+      mcp:
+        host: https://example.com/mcp
+  ```
 
-agentgateway reloads the file while it runs. New conversations get the new tools; a conversation already open keeps the tool list it started with. The side panel of the page reads the tool list once per server process.
+On a laptop, agentgateway reloads `config.yaml` while it runs; after adding a pack tool, restart `gateway.sh`. New conversations get the change; an open conversation keeps its tool list. On Lambda MicroVMs, run `deploy-microvm.sh`: it builds a new tools image version, and the broker replaces the tools MicroVM at the next sign-in. The agent image does not change.
+
+### How does a MicroVM reach the tools MicroVM?
+
+Each MicroVM has its own HTTPS endpoint, and MicroVMs reach the internet by default ([Networking](https://docs.aws.amazon.com/lambda/latest/dg/microvms-networking.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), so an agent MicroVM calls the tools MicroVM's endpoint like any remote MCP server.
+
+1. The broker keeps one tools MicroVM alive and records its id and endpoint in the users table under `#tools` (a Cognito `sub` never has a `#`). It starts a new one when the image has a new version or when less than an hour of the 8-hour maximum remains; the old one ends on its own.
+2. From its `run` hook on, each agent MicroVM reads that item and mints a token with `lambda:CreateMicrovmAuthToken` (its role may do that for the tools image only), for port 3000, valid 60 minutes, the API maximum. It renews the token after 45 minutes and checks the item every 5 minutes; idle cached agents are rebuilt with the new token, and a conversation keeps its history.
+3. The tools MicroVM is 0.5 GB / 0.25 vCPU, suspends when idle and resumes on the next request (`idlePolicy`). Its role writes logs only.
 
 ## Can it run on another container platform?
 
@@ -68,6 +83,7 @@ The MicroVM image is a standard OCI image built from `microvm/Dockerfile`, and `
 | `server/app.py` with the agent (`01-agent`) and the pack | none | Python 3.13, `uv sync --project 01-agent --extra server`, `AGENT_PACK_DIR`, the provider keys as environment variables |
 | Ollama with `qwen3:4b` | none | enough memory for the model, `OLLAMA_NUM_CTX` 16384 on the agent side |
 | Sessions and memory (`SESSION_STORE=file`, `MEMORY_STORE=file`) | none | a writable volume at `AGENT_STATE_DIR` |
+| The tools container (`gateway/Dockerfile`) | none (`hooks.py` is for MicroVMs only) | port 3000 reachable by the agent, `MCP_GATEWAY_URL` on the agent |
 | `microvm/main.py` (lifecycle hooks on port 9000), the AL2023 MicroVM base image, `broker/`, `opentofu/` | Lambda MicroVMs | Lambda MicroVMs, Cognito and the rest of this OpenTofu module |
 
 On another platform the agent container runs the same command as on a laptop, and Ollama runs as a second container or a sidecar:
@@ -155,7 +171,8 @@ AWS_PROFILE=<your-profile> 03-open-source/scripts/users.sh delete <person@exampl
 | CloudFront `/mvm/*` | The page calls `/mvm/<microvm-id>/invocations` on its own origin. A CloudFront Function sends the call to `<microvm-id>.lambda-microvm.<region>.on.aws` and to no other host. Same origin means the browser sends no CORS preflight, which the MicroVM endpoint would reject because a preflight carries no token ([AWS Compute blog](https://aws.amazon.com/blogs/compute/adding-custom-domains-to-aws-lambda-microvms-with-application-load-balancer/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). No caching. |
 | MicroVM endpoint | Needs the `X-aws-proxy-auth` token. The broker issues it for 30 minutes and for port 8080 only. |
 | Hooks port 9000 | Lifecycle hooks (`ready`, `validate`, `run`, `resume`, `suspend`, `terminate`) are never in a token, so no user can call them. |
-| IAM | Three roles: build (read the zip, write logs), execution (logs, the provider-keys secret, two Bedrock models), broker (run, get, terminate and issue tokens on this image only, `iam:PassRole` for the execution role only). |
+| Tools MicroVM | Reachable only with a token for its port 3000. Only agent MicroVMs mint one; a user's token is scoped to that user's MicroVM and gets 403. |
+| IAM | Four roles: build (read the zips, write logs), execution (logs, the provider-keys secret, two Bedrock models, the `#tools` item and tokens for the tools image), tools (logs only), broker (run, get, terminate and issue tokens on the two images only, `iam:PassRole` for the execution and tools roles only). |
 
 Conversations live on each MicroVM's disk. They survive a suspend and are lost when the MicroVM ends, after at most 8 hours (`max_duration_seconds`).
 
@@ -177,6 +194,8 @@ AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh
 | Hooks port 9000 with a user token | 403 |
 | MicroVM of user A with user B's token | 403 |
 | MicroVM of user A with A's token, `GET /ping` | 200 |
+| Tools MicroVM without a token, and with user A's token | 403 |
+| The agent of user A lists `tools_pack_check_python_syntax` | from the tools MicroVM, no model call |
 
 To try a model switch, open the page URL that `deploy-microvm.sh` prints, sign in, and change the model between turns.
 
@@ -185,7 +204,7 @@ To try a model switch, open the page URL that `deploy-microvm.sh` prints, sign i
 
 The numbers change, so read the official pages: [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Amazon SES pricing](https://aws.amazon.com/ses/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and [AWS Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
 
-- A MicroVM is billed while it runs; the idle policy suspends it after 900 s without traffic. See the Lambda pricing page for the rates.
+- A MicroVM is billed while it runs; the idle policy suspends it after 900 s without traffic. See the Lambda pricing page for the rates. The shared tools MicroVM is the smallest size (0.5 GB) and follows the same idle policy.
 - The Cognito pool uses the Essentials tier, which email-code sign-in requires.
 - Always-on resources: the Secrets Manager secret, the DynamoDB table and the S3 buckets. No total in USD was measured.
 - Model calls to OpenAI, Anthropic and Bedrock bill separately.
@@ -198,11 +217,11 @@ The state is in the S3 bucket that `state-bucket.sh` made, with versioning, so e
 ```bash
 export AWS_PROFILE=<your-profile>
 aws lambda-microvms list-microvms        # terminate any that run before the image is deleted
-03-open-source/scripts/package.sh        # destroy still reads the two zips
+03-open-source/scripts/package.sh        # destroy still reads the zips
 cd 03-open-source/opentofu
 tofu init -lockfile=readonly -backend-config=backend.hcl
 export TF_VAR_provider_keys="$(jq -nc '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}')"
-TF_VAR_email_sender=<you@example.com> TF_VAR_image_tag="$(cat ../.build/image.tag)" tofu destroy
+TF_VAR_email_sender=<you@example.com> TF_VAR_image_tag="$(cat ../.build/image.tag)" TF_VAR_tools_tag="$(cat ../.build/tools.tag)" tofu destroy
 # users.sh test-token created this secret outside OpenTofu:
 aws secretsmanager delete-secret --secret-id "${NAME:-model-swap-mvm}/test-users" --force-delete-without-recovery
 ```

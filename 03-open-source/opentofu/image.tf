@@ -40,6 +40,11 @@ resource "aws_cloudformation_stack" "image" {
           EnvironmentVariables = [
             { Key = "PROVIDER_KEYS_SECRET", Value = aws_secretsmanager_secret.provider_keys.arn },
             { Key = "AWS_DEFAULT_REGION", Value = var.region },
+            # Every tool comes from the shared tools MicroVM (tools.tf), none from the pack (microvm/main.py).
+            { Key = "TOOLS_TABLE", Value = aws_dynamodb_table.users.name },
+            { Key = "TOOLS_KEY", Value = local.tools_key },
+            { Key = "AGENT_PACK_TOOLS", Value = "off" },
+            { Key = "AGENT_MCP_CONFIG", Value = "/app/microvm/mcp.json" },
           ]
           Hooks = {
             Port = 9000

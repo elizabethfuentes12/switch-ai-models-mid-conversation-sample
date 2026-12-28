@@ -21,7 +21,7 @@ Editable source: [`images/architecture.drawio`](../images/architecture.drawio), 
 Folders are numbered in reading and deploy order.
 
 ```
-change-model-same-context-sample/
+switch-ai-models-mid-conversation-sample/
 ├── README.md              what this is
 ├── AGENTS.md              guide for coding agents working in this repo
 ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, LICENSE   project governance (MIT-0)
@@ -133,7 +133,7 @@ to its search and read tools), DeepWiki and Context7. They are third-party hosts
 developer's questions; delete an entry from `mcp.json` to drop one. `AGENT_MCP=off` disables all of
 them (no egress, offline tests). `AGENT_MCP_CONFIG` names another `mcpServers` file instead: the open-source
 track's `03-open-source/gateway/mcp.json` has one entry, agentgateway on a laptop's loopback, which serves the same three
-servers from its own config ([03-open-source](../03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)); the MicroVM image and the AWS stacks do not include it.
+servers from its own config ([03-open-source](../03-open-source/README.md#how-do-the-tools-reach-the-agent)); the MicroVM image and the AWS stacks do not include it.
 
 ### Running code
 

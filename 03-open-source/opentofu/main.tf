@@ -16,10 +16,13 @@ locals {
   account   = data.aws_caller_identity.current.account_id
   partition = data.aws_partition.current.partition
   # The image ARN is known before the image exists, so IAM policies need not wait for the build.
-  image_arn = "arn:${local.partition}:lambda:${var.region}:${local.account}:microvm-image:${var.name}"
-  log_group = "/aws/lambda-microvms/${var.name}"
-  connector = "arn:${local.partition}:lambda:${var.region}:aws:network-connector:aws-network-connector"
-  web_url   = "https://${aws_cloudfront_distribution.web.domain_name}"
+  image_arn  = "arn:${local.partition}:lambda:${var.region}:${local.account}:microvm-image:${var.name}"
+  tools_name = "${var.name}-tools"
+  tools_arn  = "arn:${local.partition}:lambda:${var.region}:${local.account}:microvm-image:${local.tools_name}"
+  tools_key  = "#tools" # its item in the users table; a Cognito sub never has a #
+  log_group  = "/aws/lambda-microvms/${var.name}"
+  connector  = "arn:${local.partition}:lambda:${var.region}:aws:network-connector:aws-network-connector"
+  web_url    = "https://${aws_cloudfront_distribution.web.domain_name}"
   # A hash, not the account id, keeps the Cognito domain prefix unique per account without printing it.
   suffix = substr(sha256(local.account), 0, 8)
 }

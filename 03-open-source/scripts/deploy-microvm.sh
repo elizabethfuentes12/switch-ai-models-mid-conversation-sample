@@ -28,7 +28,8 @@ tofu_() { (cd "$TF" && tofu "$@") 2>&1 | mask; test "${PIPESTATUS[0]}" -eq 0; }
 say "1/5 zips"
 PACK="${PACK:-coding}" bash "$ROOT/03-open-source/scripts/package.sh"
 TF_VAR_image_tag="$(cat "$ROOT/03-open-source/.build/image.tag")"
-export TF_VAR_image_tag TF_VAR_pack="${PACK:-coding}"
+TF_VAR_tools_tag="$(cat "$ROOT/03-open-source/.build/tools.tag")"
+export TF_VAR_image_tag TF_VAR_tools_tag TF_VAR_pack="${PACK:-coding}"
 # Ephemeral and write-only (variables.tf): read from the environment, never written to disk or argv.
 TF_VAR_provider_keys="$(jq -nc '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}')"
 export TF_VAR_provider_keys TF_VAR_provider_keys_version="${PROVIDER_KEYS_VERSION:-1}"
@@ -38,8 +39,10 @@ say "2/5 state in S3"
 tofu_ init -input=false -lockfile=readonly -backend-config=backend.hcl
 
 # The page stays up on a re-run: only the first deployment applies without it and checks the denials first.
+# A state that cannot be read stops here: treating it as a first deployment would delete the live page.
+STATE="$(cd "$TF" && tofu state list)" || { echo "could not read the OpenTofu state; nothing changed" >&2; exit 1; }
 PUBLISHED=false
-(cd "$TF" && tofu state list 2>/dev/null | grep -q '^aws_s3_object.config') && PUBLISHED=true
+grep -q '^aws_s3_object.config' <<<"$STATE" && PUBLISHED=true
 
 say "3/5 infrastructure and MicroVM image (publish_web=$PUBLISHED)"
 if ! tofu_ apply -input=false -auto-approve -var publish_web=$PUBLISHED; then

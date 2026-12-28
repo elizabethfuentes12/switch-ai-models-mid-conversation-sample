@@ -25,6 +25,21 @@ variable "image_zip" {
   description = "The MicroVM image build context (Dockerfile + app), made by scripts/package.sh."
 }
 
+variable "tools_zip" {
+  type        = string
+  default     = "../.build/tools.zip"
+  description = "The tools MicroVM build context (gateway/Dockerfile + agentgateway config + pack tools), made by scripts/package.sh."
+}
+
+variable "tools_tag" {
+  type        = string
+  description = "Hash of the tools image inputs, from ../.build/tools.tag (scripts/package.sh)."
+  validation {
+    condition     = can(regex("^[a-z0-9-]{1,32}$", var.tools_tag))
+    error_message = "tools_tag must be the content of ../.build/tools.tag."
+  }
+}
+
 variable "broker_zip" {
   type        = string
   default     = "../.build/broker.zip"

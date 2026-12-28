@@ -66,6 +66,7 @@ def isolated(monkeypatch, tmp_path):
         "PROVIDER_KEYS_SECRET",
         "AGENT_MCP_CONFIG",
         "MCP_GATEWAY_URL",
+        "AGENT_PACK_TOOLS",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MEMORY_STORE", "none")

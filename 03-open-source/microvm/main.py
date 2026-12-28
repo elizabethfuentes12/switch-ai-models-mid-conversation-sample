@@ -17,6 +17,12 @@ Hooks (paths fixed by the service: /aws/lambda-microvms/runtime/v1/<hook>):
 - resume    after a suspend: checks the model is still loaded, reloads it in the background if not.
 - suspend,  flush: every cached agent is shut down (pending memory extraction written, MCP connections
   terminate closed). The next turn rebuilds the agent from SESSION_STORE=file on this disk.
+
+Tools: the agent's only MCP server is the shared tools MicroVM (agentgateway, 03-open-source/gateway). The
+broker keeps its id and endpoint in the users table under TOOLS_KEY. From the run hook on, a loop reads that
+item and mints a MicroVM token for its port 3000 with this MicroVM's role (create-microvm-auth-token, at most
+60 minutes), then sets MCP_GATEWAY_URL and MCP_GATEWAY_TOKEN, which microvm/mcp.json reads when an agent is
+built. A new token or a new tools MicroVM shuts down the idle cached agents, so the next turn connects with it.
 """
 
 from __future__ import annotations
@@ -48,10 +54,14 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL = os.environ.get("PRELOAD_MODEL", "qwen3:4b")
 NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
 HOOK = "/aws/lambda-microvms/runtime/v1"
+TOOLS_TABLE = os.environ.get("TOOLS_TABLE")  # unset: no tools MicroVM (the pack's own tools and mcp.json)
+TOOLS_KEY, TOOLS_PORT = os.environ.get("TOOLS_KEY", "#tools"), int(os.environ.get("TOOLS_PORT", "3000"))
+TOKEN_MINUTES, RENEW_SECONDS, CHECK_SECONDS = 60, 45 * 60, 5 * 60
 
 hooks = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _loading: asyncio.Task | None = None
 _validated = False
+_tools: dict = {"id": None, "minted": 0.0, "task": None, "wake": None}
 
 
 def _ollama(path: str, body: dict | None = None, timeout: float = 5) -> dict:
@@ -108,6 +118,55 @@ def _flush(reason: str) -> int:
     return len(agents)
 
 
+def _flush_idle(reason: str) -> None:
+    """Shut down the cached agents with no turn running; a busy one goes at the next check."""
+    idle = [key for key, entry in runner._CACHE.items() if entry.busy == 0]
+    for key in idle:
+        try:
+            runner._CACHE.pop(key).agent.shutdown()
+        except Exception as error:  # noqa: BLE001 - one agent must not stop the others
+            log.warning("agent shutdown failed on %s: %s", reason, type(error).__name__)
+    runner.describe_agent.cache_clear()
+    log.info("%s: %d idle agent(s) shut down", reason, len(idle))
+
+
+def _tools_refresh() -> None:
+    """Point MCP_GATEWAY_URL and MCP_GATEWAY_TOKEN at the current tools MicroVM, with a fresh token."""
+    import boto3
+
+    item = boto3.resource("dynamodb").Table(TOOLS_TABLE).get_item(Key={"sub": TOOLS_KEY}).get("Item")
+    if not item:
+        log.error("no tools MicroVM recorded yet; turns fail until the broker starts one")
+        return
+    changed = item["microvm_id"] != _tools["id"]
+    if not changed and time.monotonic() - _tools["minted"] < RENEW_SECONDS:
+        return
+    token = boto3.client("lambda-microvms").create_microvm_auth_token(
+        microvmIdentifier=item["microvm_id"],
+        expirationInMinutes=TOKEN_MINUTES,
+        allowedPorts=[{"port": TOOLS_PORT}],
+    )["authToken"]["X-aws-proxy-auth"]
+    first = _tools["id"] is None
+    os.environ["MCP_GATEWAY_URL"] = f"https://{item['endpoint']}/mcp"
+    os.environ["MCP_GATEWAY_TOKEN"] = token
+    _tools.update(id=item["microvm_id"], minted=time.monotonic())
+    if not first:
+        _flush_idle("tools token renewed" if not changed else "new tools MicroVM")
+
+
+async def _tools_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(_tools_refresh)
+        except Exception as error:  # noqa: BLE001 - logged; the next check tries again
+            log.error("tools refresh failed: %s", type(error).__name__)
+        try:
+            await asyncio.wait_for(_tools["wake"].wait(), timeout=CHECK_SECONDS)
+        except TimeoutError:
+            pass
+        _tools["wake"].clear()
+
+
 @hooks.post(f"{HOOK}/ready")
 async def ready() -> Response:
     if model_loaded():
@@ -146,6 +205,13 @@ async def run(request: Request) -> Response:
     if web.owner not in (None, user):
         return Response(status_code=409)
     web.owner = user
+    if TOOLS_TABLE and _tools["task"] is None:
+        try:
+            await asyncio.to_thread(_tools_refresh)  # before the first turn, which builds the agent
+        except Exception as error:  # noqa: BLE001 - the loop retries; turns fail until then
+            log.error("tools refresh failed in run: %s", type(error).__name__)
+        _tools["wake"] = asyncio.Event()
+        _tools["task"] = asyncio.create_task(_tools_loop())
     random.seed()  # the snapshot holds one random state for every MicroVM of the image
     shutil.rmtree(Path(os.environ.get("OLLAMA_HOME", "/tmp/ollama-home")) / ".ollama", ignore_errors=True)
     log.info("run: assigned to its user; model loaded: %s", model_loaded())
@@ -156,6 +222,8 @@ async def run(request: Request) -> Response:
 async def resume() -> Response:
     loaded = model_loaded()
     log.info("resume: model loaded: %s", loaded)
+    if _tools["wake"]:
+        _tools["wake"].set()  # the token may have expired while suspended
     if not loaded:
         _ensure_loading()
     return Response(status_code=200)

@@ -29,9 +29,10 @@ flowchart LR
 ## Key files
 
 - `server/app.py`: only calls `model_swap.api.handle`. Owner is `local` on a laptop; in a MicroVM `AGENT_OWNER=""` and the `run` hook sets it once (turns get 503 until then).
-- `gateway/`: `config.yaml` for agentgateway v1.8.1 (MCP servers as targets, loopback only, admin UI off, the AWS Knowledge two-tool allow-list as an `mcpAuthorization` rule) and `mcp.json` (one entry, `url: ${MCP_GATEWAY_URL}`) that `AGENT_MCP_CONFIG` points the agent at. `scripts/gateway.sh` downloads the pinned release, checks its sha256 and runs it.
-- `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process).
-- `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put).
+- `gateway/`: the tools service, the agent's only source of tools. `config.yaml` for agentgateway v1.8.1: a `pack` stdio target (`pack_server.py`, FastMCP serving the pack's `@tool` objects as is) and the three remote MCP servers, the AWS Knowledge two-tool allow-list as an `mcpAuthorization` rule, loopback, admin UI off. `mcp.json`: the agent's entry on a laptop. `Dockerfile`, `start.sh`, `hooks.py`: the tools image (any platform; `hooks.py` only for the MicroVM build). `scripts/gateway.sh` runs it on a laptop.
+- `opentofu/tools.tf`: the tools image, its role (logs only), and the extra permissions of the execution role (`#tools` item, tokens for the tools image) and the broker (run, get, terminate the tools MicroVM).
+- `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process; the tools MicroVM token loop), `mcp.json` (the tools MicroVM entry with `X-aws-proxy-auth` and `X-aws-proxy-port: 3000`).
+- `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put). Keeps the shared tools MicroVM under `#tools`. Replaces a MicroVM on an older image version (`IMAGE_VERSION`, `TOOLS_IMAGE_VERSION` from the stacks' `LatestVersion`).
 - `opentofu/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
 
 ## Commands
@@ -45,7 +46,7 @@ AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh  # 7 checks
 03-open-source/scripts/users.sh add|delete <email>                  # no password, emailed code
 03-open-source/scripts/users.sh test-token <name>                   # prints an access token; never paste it
 uv run --project 01-agent uvicorn --env-file .env --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
-03-open-source/scripts/gateway.sh   # MCP servers behind agentgateway; then start the server with
+03-open-source/scripts/gateway.sh   # the tools service on a laptop; then start the server with AGENT_PACK_TOOLS=off
                                     # AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp
 cd 03-open-source/opentofu && tofu fmt -check && tofu validate
 ```
@@ -71,7 +72,10 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 - A user created before the passwordless change keeps a password: delete and re-add it.
 - `users.sh test-token` keeps the `<name>/test-users` secret outside OpenTofu; delete it by hand on teardown.
 - agentgateway target names: letters and digits only. A `-` ends up in the tool name (`tools_<target>_<tool>`), and code from `programmatic_tool_caller` cannot call it.
-- `gateway/mcp.json` sets `"continue_on_error": false`: an unset `MCP_GATEWAY_URL` or a gateway that is down fails the turn (the harness default would drop the MCP tools silently). Do not add a check for it in `agent.py`; `MCPClient.load_servers` does it.
+- `gateway/mcp.json` and `microvm/mcp.json` set `"continue_on_error": false`: an unset variable or a gateway that is down fails the turn (the harness default would drop the tools silently). Do not add a check for it in `agent.py`; `MCPClient.load_servers` does it.
+- The tools config stays loopback; only `gateway/Dockerfile` changes `bindAddress` to 0.0.0.0 (agentgateway documents no env substitution in its config). A MicroVM token is at most 60 minutes: `main.py` renews at 45 and rebuilds idle agents only (a busy one goes at the next 5-minute check).
+- `AWS::Lambda::MicrovmImage` requires `EnvironmentVariables` even when empty (CloudFormation rejected the tools stack without it).
+- `deploy-microvm.sh` stops if it cannot read the state: treating that as a first deploy would apply `publish_web=false` and delete the page.
 - Open conversations keep their tool list after a gateway reload; `runner.describe_agent` (the page's side panel) is cached per process.
 - Conversations live on the MicroVM disk (`SESSION_STORE=file`, `MEMORY_STORE=file`) and end with the MicroVM (at most 8 h).
 
@@ -83,6 +87,6 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 
 ## State
 
-- Verified on 2026-12-28 with the current code: image build, the seven denial checks, and a model switch OpenAI, Anthropic, `ollama/qwen3:4b` inside one MicroVM with the context kept (toolbox mode; builder and sdk last checked on 2026-12-27).
+- Verified on 2026-12-28 with the current code: both images build, the ten checks of `check-denials.sh` (with the tools MicroVM: 403 without a token and with a user's token, the user's agent lists `tools_pack_check_python_syntax`), and a toolbox turn in a user MicroVM where GPT-6 Luna called `tools_pack_check_python_syntax` through the tools MicroVM and Claude Haiku then recalled it (4 messages kept). The earlier switch to `ollama/qwen3:4b` inside one MicroVM ran before the tools MicroVM.
 - Cognito: Essentials tier, `EMAIL_OTP` (and `PASSWORD` for scripted test users only), managed login v2, email through the verified SES sender, no MFA, admin-only users.
 - Not verified: browser sign-in with a received code by script, SES sandbox behavior for recipients, a scripted `live_swap.py --url` against a MicroVM endpoint, regions other than `us-east-1`, the cost of a suspended MicroVM.

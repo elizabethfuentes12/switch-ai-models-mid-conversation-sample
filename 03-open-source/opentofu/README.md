@@ -7,9 +7,10 @@ This module deploys the Lambda MicroVMs track of [`../README.md`](../README.md):
 | File | Resources |
 |---|---|
 | `versions.tf` | OpenTofu `>= 1.11, < 2`, the AWS provider `~> 6.75` (exact build in `.terraform.lock.hcl`), the S3 backend, default tag `project` |
-| `variables.tf` | Inputs, each with a description and validation. `email_sender` and `image_tag` have no default; `provider_keys` is ephemeral |
+| `variables.tf` | Inputs, each with a description and validation. `email_sender`, `image_tag` and `tools_tag` have no default; `provider_keys` is ephemeral |
 | `secrets.tf` | The provider-keys secret and its value as a write-only attribute (`secret_string_wo`), never in the plan or the state |
-| `image.tf` | The MicroVM image, through a CloudFormation stack (`AWS::Lambda::MicrovmImage`) |
+| `image.tf` | The agent MicroVM image, through a CloudFormation stack (`AWS::Lambda::MicrovmImage`) |
+| `tools.tf` | The tools MicroVM image (agentgateway), its role, and the permissions the agent MicroVMs and the broker get for it |
 | `web.tf` | CloudFront: the page from S3, and `/mvm/*` sent to the caller's MicroVM by a CloudFront Function; `config.json` |
 | Other `.tf` files | Named for what they create: `auth` (Cognito), `ses`, `iam`, `broker`, `storage`, `outputs` |
 | `backend.example.hcl` | Shape of `backend.hcl` (gitignored), which `../scripts/state-bucket.sh` writes |
@@ -29,9 +30,9 @@ export OPENAI_API_KEY=... ANTHROPIC_API_KEY=...
 # Ephemeral: OpenTofu sends this to Secrets Manager and keeps it out of the plan and the state.
 export TF_VAR_provider_keys="$(jq -nc '{OPENAI_API_KEY: env.OPENAI_API_KEY, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY}')"
 
-# 1. Build the two zips this module uploads.
+# 1. Build the zips this module uploads.
 ../scripts/package.sh
-export TF_VAR_image_tag="$(cat ../.build/image.tag)"
+export TF_VAR_image_tag="$(cat ../.build/image.tag)" TF_VAR_tools_tag="$(cat ../.build/tools.tag)"
 
 # 2. State bucket (once per account), then init against it.
 ../scripts/state-bucket.sh

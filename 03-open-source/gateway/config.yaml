@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://agentgateway.dev/schema/config
-# agentgateway (Agentic AI Foundation project, Apache-2.0): one MCP endpoint for the agent in front of the
-# pack's remote MCP servers. Loopback only, admin UI off: the agent on the same machine is the only client.
-# Add or remove a server under `targets` (see 03-open-source/README.md for the naming rule).
+# agentgateway (Agentic AI Foundation project, Apache-2.0): the agent's only source of tools. One MCP endpoint
+# in front of the pack's @tool functions (pack_server.py, started over stdio) and its remote MCP servers.
+# Loopback here; the tools image (gateway/Dockerfile) changes only bindAddress. Admin UI off.
+# Add a tool: a @tool file in the pack's tools/. Add an MCP server: a target (README for the naming rule).
 config:
   adminAddr: "off"
   statsAddr: "127.0.0.1:15020"
@@ -18,6 +19,10 @@ mcp:
       # AWS Knowledge: only its search and read tools (the same allow-list the pack's mcp.json sets).
       - 'mcp.tool.target != "awsdocs" || mcp.tool.name in ["aws___search_documentation", "aws___read_documentation"]'
   targets:
+  - name: pack
+    stdio:
+      cmd: python3          # run from this folder with the agent's Python (gateway.sh, gateway/Dockerfile)
+      args: ["pack_server.py"]
   - name: awsdocs
     mcp:
       host: https://knowledge-mcp.global.api.aws

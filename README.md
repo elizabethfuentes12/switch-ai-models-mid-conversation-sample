@@ -107,7 +107,7 @@ With files only, no change to the agent code. The next new conversation gets the
 | A tool | A `.py` file in the pack's `tools/` with a `@tool` function: type hints and a docstring are what the model reads |
 | A skill | A folder in the pack's `skills/` with a `SKILL.md` (`name` and `description` in the frontmatter) |
 | An MCP server, connected by the agent | An entry in the pack's `mcp.json` (standard `mcpServers` format: `url`, optional `headers` or OAuth `auth`) |
-| An MCP server, through a gateway | A target in `03-open-source/gateway/config.yaml` for [agentgateway](https://agentgateway.dev/docs/standalone/latest/), on a laptop ([how](03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)) |
+| An MCP server, through a gateway | A target in `03-open-source/gateway/config.yaml` for [agentgateway](https://agentgateway.dev/docs/standalone/latest/), on a laptop ([how](03-open-source/README.md#how-do-the-tools-reach-the-agent)) |
 
 Pack layout and rules: [01-agent](01-agent/README.md#how-do-i-add-a-tool-a-skill-or-an-mcp-server-without-changing-code). A new pack is a copy of a pack folder named by `AGENT_PACK_DIR`; `01-agent/packs/travel` is a second example.
 

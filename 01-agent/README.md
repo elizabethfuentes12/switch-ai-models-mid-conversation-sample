@@ -255,7 +255,8 @@ No variable is required except one provider credential or host.
 | `AGENT_PACK` | `coding` | Pack folder name under `01-agent/packs/` |
 | `AGENT_PACK_DIR` | unset | Any pack folder; wins over `AGENT_PACK` |
 | `AGENT_MCP` | `on` | `off` skips the pack's MCP servers |
-| `AGENT_MCP_CONFIG` | unset | An `mcpServers` file that replaces the pack's `mcp.json`, such as `03-open-source/gateway/mcp.json` for agentgateway ([03-open-source](../03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)) |
+| `AGENT_MCP_CONFIG` | unset | An `mcpServers` file that replaces the pack's `mcp.json`, such as `03-open-source/gateway/mcp.json` for agentgateway ([03-open-source](../03-open-source/README.md#how-do-the-tools-reach-the-agent)) |
+| `AGENT_PACK_TOOLS` | `on` | `off` loads none of the pack's `tools/*.py`: the tools come from a gateway that serves them |
 | `MCP_GATEWAY_URL` | unset | Read by `03-open-source/gateway/mcp.json`: the gateway's MCP endpoint |
 | `AGENT_SANDBOX` | unset | `box` gives builder mode `read`, `write`, `edit`, `shell`; set it only inside Strands Box |
 | `SESSION_STORE` | `memory` | `memory`, `file` or `dynamodb` |

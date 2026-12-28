@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "tools": {
+      "url": "${MCP_GATEWAY_URL}",
+      "headers": {"X-aws-proxy-auth": "${MCP_GATEWAY_TOKEN}", "X-aws-proxy-port": "3000"},
+      "auto_reconnect": true,
+      "continue_on_error": false
+    }
+  }
+}

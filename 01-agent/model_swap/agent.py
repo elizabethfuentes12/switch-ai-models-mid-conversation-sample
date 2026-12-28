@@ -56,6 +56,8 @@ def _pack_tools(pack: Path) -> list:
     raises, but its message does not name the files).
     """
     tools: list = []
+    if os.environ.get("AGENT_PACK_TOOLS", "on") == "off":  # the tools come from a gateway instead
+        return tools
     owner: dict[str, str] = {}
     for path in sorted((pack / "tools").glob("[!_]*.py")):
         try:

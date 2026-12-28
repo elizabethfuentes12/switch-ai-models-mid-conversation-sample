@@ -46,14 +46,19 @@ resource "aws_lambda_function" "broker" {
 
   environment {
     variables = {
-      IMAGE_ARN            = local.image_arn
-      TABLE_NAME           = aws_dynamodb_table.users.name
-      EXECUTION_ROLE_ARN   = aws_iam_role.execution.arn
-      APP_PORT             = "8080"
-      TOKEN_MINUTES        = "30"
-      MAX_IDLE_SECONDS     = tostring(var.max_idle_seconds)
-      SUSPENDED_SECONDS    = tostring(var.suspended_seconds)
-      MAX_DURATION_SECONDS = tostring(var.max_duration_seconds)
+      IMAGE_ARN                = local.image_arn
+      IMAGE_VERSION            = aws_cloudformation_stack.image.outputs["LatestVersion"] # older MicroVMs are replaced
+      TOOLS_IMAGE_VERSION      = aws_cloudformation_stack.tools_image.outputs["LatestVersion"]
+      TOOLS_IMAGE_ARN          = aws_cloudformation_stack.tools_image.outputs["ImageArn"] # waits for the tools image
+      TOOLS_EXECUTION_ROLE_ARN = aws_iam_role.tools.arn
+      TOOLS_KEY                = local.tools_key
+      TABLE_NAME               = aws_dynamodb_table.users.name
+      EXECUTION_ROLE_ARN       = aws_iam_role.execution.arn
+      APP_PORT                 = "8080"
+      TOKEN_MINUTES            = "30"
+      MAX_IDLE_SECONDS         = tostring(var.max_idle_seconds)
+      SUSPENDED_SECONDS        = tostring(var.suspended_seconds)
+      MAX_DURATION_SECONDS     = tostring(var.max_duration_seconds)
     }
   }
 
