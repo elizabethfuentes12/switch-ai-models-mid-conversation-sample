@@ -32,7 +32,15 @@ COMPUTE, AI, INTEGRATION, DATABASE, STORAGE, SECURITY, NETWORK, MANAGEMENT = (
     "#E7157B",
 )
 # One colour per kind of flow (legend in every diagram).
-REQUEST, MODEL, STATE, AUTH, KEYS, LOGS = "#009900", "#FF8000", "#0066CC", "#8C4FFF", "#DD344C", "#545B64"
+REQUEST, MODEL, STATE, AUTH, KEYS, LOGS, TOOLS = (
+    "#009900",
+    "#FF8000",
+    "#0066CC",
+    "#8C4FFF",
+    "#DD344C",
+    "#545B64",
+    "#00A4A6",
+)
 
 ICON = (
     "sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor={color};strokeColor=#ffffff;dashed=0;"
@@ -135,15 +143,16 @@ class Diagram:
             f'source="{a}" target="{b}">{geo}</mxCell>'
         )
 
-    def legend(self, x: float, y: float, items: list[tuple[str, str]]) -> None:
-        self._vertex(
-            "Flows",
-            "text;html=1;strokeColor=none;fillColor=none;fontSize=13;fontStyle=1;align=left;",
-            x,
-            y,
-            60,
-            20,
-        )
+    def legend(self, x: float, y: float, items: list[tuple[str, str]], title: bool = True) -> None:
+        if title:
+            self._vertex(
+                "Flows",
+                "text;html=1;strokeColor=none;fillColor=none;fontSize=13;fontStyle=1;align=left;",
+                x,
+                y,
+                60,
+                20,
+            )
         for i, (color, label) in enumerate(items):
             lx = x + 70 + i * 190
             self.cells.append(
@@ -197,6 +206,7 @@ LEGEND = [
     (AUTH, "Sign-in"),
     (KEYS, "Provider keys"),
     (LOGS, "Logs and traces"),
+    (TOOLS, "Tool call (MCP)"),
 ]
 
 
@@ -206,7 +216,7 @@ def overview() -> Diagram:
     rows = [60, 200, 340, 480]  # icon tops; centres at +30, labels below
     you = d.user("You<div>(browser or script)</div>", 0, 300)
     # Open source first: the same container image runs on a laptop, Kubernetes, Podman or any OCI platform.
-    d.group("Open source: a laptop or a container image", "#7AA116", 170, 10, 270, 290)
+    d.group("Open source: laptop or container", "#7AA116", 170, 10, 270, 290)
     d.group("AWS (AWS CDK)", "#147EBA", 170, 320, 270, 290)
     hosts = [
         d.brand("Laptop<div>FastAPI + uvicorn</div>", "fastapi", 240, rows[0] - 20),
@@ -261,7 +271,23 @@ def overview() -> Diagram:
     for m, y in zip(models, rows):
         d.edge(box, m, MODEL, exit_=f"exitX=1;exitY={(y + 30 - 10) / 600:.4f};", entry="entryX=0;entryY=0.5;")
     d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
-    d.legend(100, 760, LEGEND[:3])
+    mcp = d.brand(
+        "MCP servers of the pack<div>AWS Knowledge, DeepWiki, Context7</div>",
+        "modelcontextprotocol",
+        940,
+        660,
+        50,
+    )
+    d.edge(
+        box,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_="exitX=1;exitY=0.97;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(780, 592), (780, 685)],
+    )
+    d.legend(100, 790, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[6]])
     return d
 
 
@@ -467,6 +493,13 @@ def open_source() -> Diagram:
     cg = d.aws("Amazon Cognito<div>email code, no password</div>", "cognito", SECURITY, 260, 840)
     ses = d.aws("Amazon SES<div>sends the code</div>", "simple_email_service", INTEGRATION, 520, 840)
     d.group("Model providers", "#FF8000", 1020, 370, 260, 420)
+    mcp = d.brand(
+        "MCP servers of the pack<div>AWS Knowledge, DeepWiki, Context7</div>",
+        "modelcontextprotocol",
+        1125,
+        840,
+        50,
+    )
     rows = [410, 540, 670]
     providers = [
         d.brand("OpenAI", "openai", 1120, rows[0]),
@@ -533,8 +566,18 @@ def open_source() -> Diagram:
         entry="entryX=0.5;entryY=0;",
         points=[(445, 475), (445, 670), (410, 670)],
     )
+    d.edge(
+        ag,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_="exitX=0.75;exitY=1;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(525, 520), (525, 800), (1000, 800), (1000, 865)],
+    )
     d.edge(cg, ses, AUTH)
-    d.legend(110, 990, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3], LEGEND[4]])
+    d.legend(110, 990, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3]])
+    d.legend(110, 1020, [LEGEND[4], LEGEND[6]], title=False)
     return d
 
 
@@ -613,7 +656,33 @@ def aws() -> Diagram:
         entry="entryX=0.5;entryY=1;",
         points=[(735, 640), (1340, 640)],
     )
-    d.legend(100, 720, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3], LEGEND[4], LEGEND[5]])
+    mcp = d.brand(
+        "MCP servers of the pack<div>AWS Knowledge, DeepWiki,</div><div>Context7</div>",
+        "modelcontextprotocol",
+        1500,
+        40,
+        50,
+    )
+    d.edge(
+        fn,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_="exitX=0.8;exitY=0;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(738, -20), (1525, -20)],
+    )
+    d.edge(
+        bx,
+        mcp,
+        TOOLS,
+        both=True,
+        exit_="exitX=0.8;exitY=1;",
+        entry="entryX=1;entryY=0.5;",
+        points=[(768, 670), (1620, 670), (1620, 65)],
+    )
+    d.legend(100, 740, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3]])
+    d.legend(100, 770, [LEGEND[4], LEGEND[5], LEGEND[6]], title=False)
     return d
 
 

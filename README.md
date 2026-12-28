@@ -35,18 +35,33 @@ Each mode is a different agent, built from the same pack (instructions, tools, s
 | Skills | no | yes, loaded on demand | no |
 | Writes and runs code | no | yes | no |
 | Harness system prompt and built-in tools | yes | yes | no |
+| Tools the model sees with the coding pack | 10: `check_python_syntax`, the 7 MCP tools (next table), and the harness's `retrieve_context` and `manage_background_task` | 11: the 7 MCP tools, `skills`, `programmatic_tool_caller`, `retrieve_context`, `manage_background_task` (plus `read`, `write`, `edit`, `shell` inside Strands Box) | 8: `check_python_syntax` and the 7 MCP tools |
+
+### What tools, skills and MCP servers does the coding agent have?
+
+The default `coding` pack gives the agent:
+
+| Kind | What | Modes |
+|---|---|---|
+| Pack tool (`@tool`) | `check_python_syntax`: parses Python without running it and reports the first syntax error | toolbox, SDK |
+| Skills (`SKILL.md`) | `code-review`, `commit-message`, `debug-error`, `python`, `rust`, `typescript`, `write-tests`, loaded when a task needs one | builder |
+| MCP server: AWS Knowledge (`https://knowledge-mcp.global.api.aws`) | search and read the AWS documentation (2 of its tools) | all three |
+| MCP server: DeepWiki (`https://mcp.deepwiki.com/mcp`) | ask about and read the wiki of a public GitHub repository (3 tools) | all three |
+| MCP server: Context7 (`https://mcp.context7.com/mcp`) | find a library and query its current documentation (2 tools) | all three |
+
+The three MCP servers are remote, public and need no credential; they receive the questions the agent sends them. They are listed in `01-agent/packs/coding/mcp.json`; remove an entry to drop one, or set `AGENT_MCP=off` to turn all of them off.
 
 ### How many tokens does each mode use?
 
 Every model call carries the system prompt and the definition of every tool the agent has, so the mode sets a fixed part of the input. These numbers are approximate: one new conversation per run, one question ("In one sentence: what does Python's enumerate() return?"), the coding pack with its three MCP servers on, median of three runs.
 
-| Mode | System prompt (characters) | Number of tools | Input tokens, GPT-6 Luna | Input tokens, Claude Haiku 5.5 |
+| Mode | System prompt (characters) | Tools (see the table above) | Input tokens, GPT-6 Luna | Input tokens, Claude Haiku 5.5 |
 |---|---|---|---|---|
 | SDK | 1,136 | 8 | about 5,300 | about 5,100 |
 | Toolbox | 2,803 | 10 | about 7,100 | about 6,800 |
 | Builder | 2,803 | 11 | about 9,300 | about 8,500 |
 
-"Number of tools" counts tools, not tokens. Most of the input is tool definitions: the seven tools of the three MCP servers add about 4,900 input tokens in every mode (with `AGENT_MCP=off`, SDK mode sends about 350). The harness adds about 1,700 input tokens (its system prompt and two built-in tools), and builder about 2,000 more (the skill list and `programmatic_tool_caller`). Output tokens depend on the model and the question, not the mode. A builder task that writes and runs code makes more model calls, so its total grows with the task. Run `05-evals/mode_tokens.py` to measure with your own models.
+Most of the input is tool definitions: the seven tools of the three MCP servers add about 4,900 input tokens in every mode (with `AGENT_MCP=off`, SDK mode sends about 350). The harness adds about 1,700 input tokens (its system prompt and two built-in tools), and builder about 2,000 more (the skill list and `programmatic_tool_caller`). Output tokens depend on the model and the question, not the mode. A builder task that writes and runs code makes more model calls, so its total grows with the task. Run `05-evals/mode_tokens.py` to measure with your own models.
 
 ## What does a model switch look like?
 
