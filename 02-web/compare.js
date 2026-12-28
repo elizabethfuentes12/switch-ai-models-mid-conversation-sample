@@ -111,20 +111,22 @@ function cell(tr, text, cls, header) {
   tr.append(c); return c;
 }
 
+// "5.5 s (5.1–6.0)"; one call shows only the median.
+const spread = (x) => x.median == null ? "n/a" : seconds(x.median) + (x.min === x.max ? "" : " (" + (x.min / 1000).toFixed(1) + "\u2013" + (x.max / 1000).toFixed(1) + ")");
+
 function renderSummary(rows) {
   const t = $("summary"); t.replaceChildren();
   const cap = t.createCaption(); cap.className = "sr-only"; cap.textContent = "Summary per model";
   const head = t.createTHead().insertRow();
-  for (const [h, num] of [["Model"], ["Success", 1], ["Time median", 1], ["Time min", 1], ["Time max", 1], ["First text median", 1], ["First text min", 1], ["First text max", 1],
-    ["Tokens/s median (approx.)", 1], ["Tokens in/out, total", 1], ["Tokens in/out, per turn", 1], ["Cost total", 1], ["Cost per turn", 1], ["Tools called"]])
+  for (const [h, num] of [["Model"], ["Success", 1], ["Time, median (min\u2013max)", 1], ["First text, median (min\u2013max)", 1],
+    ["Tokens/s (approx.)", 1], ["Tokens in/out, total", 1], ["Tokens in/out, per turn", 1], ["Cost total", 1], ["Cost per turn", 1], ["Tools called"]])
     cell(head, h, num ? "num" : "", true);
   const body = t.createTBody();
   for (const s of rows) {
     const tr = body.insertRow();
     const th = document.createElement("th"); th.scope = "row"; th.textContent = label(s.model); tr.append(th);
     cell(tr, s.ok + "/" + s.calls + " (" + Math.round((100 * s.ok) / (s.calls || 1)) + "%)", "num");
-    cell(tr, seconds(s.latency.median), "num"); cell(tr, seconds(s.latency.min), "num"); cell(tr, seconds(s.latency.max), "num");
-    cell(tr, seconds(s.first_text.median), "num"); cell(tr, seconds(s.first_text.min), "num"); cell(tr, seconds(s.first_text.max), "num");
+    cell(tr, spread(s.latency), "num"); cell(tr, spread(s.first_text), "num");
     if (s.hidden) {
       for (const x of ["hidden", "hidden", "hidden", "n/a", "n/a"]) cell(tr, x, "num");
     } else {

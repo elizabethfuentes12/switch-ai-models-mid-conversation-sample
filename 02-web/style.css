@@ -143,10 +143,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .items li span { color: var(--muted); display: block; }
 .items .none { color: var(--muted); }
 
-/* Desktop: the page is exactly one screen. The conversation and the side panels scroll on their own,
-   so the message box, the pond and the per-model totals stay in view (also in the README demo GIFs). */
+/* Desktop chat page: exactly one screen. The conversation and the side panels scroll on their own,
+   so the message box, the pond and the per-model totals stay in view (also in the README demo GIFs).
+   The compare page scrolls normally. */
 @media (min-width: 901px) {
-  body { height: 100vh; min-height: 0; overflow: hidden; }
+  body.chat-page { height: 100vh; min-height: 0; overflow: hidden; }
   .chat { min-height: 0; }
   .log { max-height: none; min-height: 0; }
   .side { min-height: 0; overflow-y: auto; }
@@ -190,6 +191,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .cmp th { color: var(--muted); font-weight: 400; }
 .cmp td { overflow-wrap: anywhere; }
 .cmp td.num, .cmp th.num { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.cmp thead th.num { white-space: normal; }  /* headers wrap, so the summary fits the page width */
+.cmp tbody th { min-width: 14ch; }
 .cmp .err { color: var(--danger); }
 .cmp details.ans { border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; background: #000; }
 .cmp details.ans > summary { cursor: pointer; padding: 5px 10px; font-size: .85rem; }
