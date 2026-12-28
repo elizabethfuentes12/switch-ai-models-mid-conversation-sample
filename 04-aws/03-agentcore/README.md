@@ -2,7 +2,7 @@
 
 The agent (a Strands Agents harness agent) is deployed as a zip to Amazon Bedrock AgentCore Runtime (direct code deployment). A Cognito JWT (JSON Web Token) authorizer guards the endpoint and the conversation lives in Amazon DynamoDB. Every turn runs inside Strands Box, a sandbox that runs the agent under a policy for files, shell and network, so builder mode can write and run code without reaching credentials.
 
-![All three stacks of the AWS track (this README covers the AgentCore stack): the browser calls the AgentCore Runtime endpoint with a Cognito access token, the runtime validates the JWT and starts each turn inside Strands Box, which reaches DynamoDB, Amazon Bedrock models, OpenAI, Anthropic and the documentation servers only through egress routes, with traces going to CloudWatch](../images/architecture.png)
+![The four stacks of the AWS track (this README covers the AgentCore stack): the browser calls the AgentCore Runtime endpoint with a Cognito access token, the runtime validates the JWT and starts each turn inside Strands Box, which reaches DynamoDB, Amazon Bedrock models, OpenAI, Anthropic and the AgentCore Gateway (for tools) only through egress routes, with traces going to CloudWatch](../images/architecture.png)
 
 ## What does this stack create?
 
@@ -43,7 +43,7 @@ bash 04-aws/scripts/deploy-ui.sh agentcore
 - It downloads Strands Box v0.4.1 for Linux ARM64 and checks it against the release's `SHA256SUMS.txt`.
 - It rewrites the shebang of `bin/*` to the runtime's Python. `bin/monty` stays: `programmatic_tool_caller` spawns its workers from it (`MONTY_BIN`, set in the box's environment, with an `exec` grant).
 
-The package is 251 MB unzipped (limits: 750 MB unzipped, 250 MB zipped; the zipped size with Box is not measured).
+The package size and its limits are in [How big are the packages?](../README.md#how-big-are-the-packages)
 
 ```bash
 (cd 04-aws/03-agentcore && cdk destroy -f)

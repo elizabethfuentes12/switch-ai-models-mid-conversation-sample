@@ -1,20 +1,21 @@
 # Cognito Sign-In and CloudFront UI Host for a Strands Agent (CDK)
 
-`ModelSwapBase` creates what both agent stacks share, with the AWS CDK (Cloud Development Kit): an Amazon Cognito user pool, a private Amazon S3 bucket behind Amazon CloudFront for the web UI, and two AWS Secrets Manager secrets (provider keys, test user). It has no agent code.
+`ModelSwapBase` creates what both agent stacks share, with the AWS CDK (Cloud Development Kit): an Amazon Cognito user pool with email one-time code sign-in (email sent through Amazon SES), two web UI sites (one for Lambda, one for AgentCore; each a private Amazon S3 bucket behind Amazon CloudFront), and two AWS Secrets Manager secrets (provider keys, test user). It has no agent code.
 
-![All three stacks of the AWS track (this README covers the base stack): a user signs in with the Cognito user pool and its two app clients, loads the UI from CloudFront backed by a private S3 bucket, and the Lambda and AgentCore stacks import the user pool, client ids and provider-keys secret](../images/architecture.png)
+![The four stacks of the AWS track (this README covers the base stack): a user signs in with the Cognito user pool and its two app clients, loads a UI from CloudFront backed by a private S3 bucket, and the gateway, Lambda and AgentCore stacks import the user pool, client ids and provider-keys secret](../images/architecture.png)
 
 ## What does this stack create?
 
 | Resource | Settings from `base_stack.py` |
 |----------|-------------------------------|
-| S3 bucket `UiBucket` | All public access blocked, S3-managed encryption, TLS required, `DESTROY` with auto-delete of objects. |
-| CloudFront distribution `Ui` | Origin access control to the bucket, `index.html` as root object, HTTP redirected to HTTPS, a custom response headers policy. |
-| Response headers policy | `Content-Security-Policy: frame-ancestors 'none'`, HSTS for 365 days with subdomains, `nosniff`, frames denied, no referrer. |
-| Cognito user pool `Users` | No self sign-up, username sign-in, passwords of 12+ characters with all four character classes, no account recovery. |
-| Cognito domain | Prefix `model-swap-<part of the stack id>`; the suffix keeps it unique in the Region without the account id. |
-| App client `WebClient` | Public client (no secret), authorization code grant with PKCE, scopes `openid` and `aws.cognito.signin.user.admin`, callback and logout URL = the CloudFront URL, refresh token 1 day. |
-| App client `CliClient` | No secret, `USER_PASSWORD_AUTH` only, used by `scripts/get-token.py`. |
+| S3 buckets `LambdaUiBucket`, `AgentCoreUiBucket` | All public access blocked, S3-managed encryption, TLS required, `DESTROY` with auto-delete of objects. |
+| CloudFront distributions `LambdaUi`, `AgentCoreUi` | Origin access control to the bucket, `index.html` as root object, HTTP redirected to HTTPS, a custom response headers policy. |
+| Response headers policy `SecurityHeaders` (both sites) | `Content-Security-Policy: frame-ancestors 'none'`, HSTS for 365 days with subdomains, `nosniff`, frames denied, no referrer. |
+| SES identity `Sender` | The address in `EMAIL_SENDER`, created unless `-c sesIdentity=existing` ([How do I use an SES identity that already exists?](#how-do-i-use-an-ses-identity-that-already-exists)). |
+| Cognito user pool `Users` | Essentials plan, first-factor choices `EMAIL_OTP` and `PASSWORD`, no MFA, no self sign-up, admin-created users, username sign-in (the username is the person's email), email from the SES identity, no account recovery. Same sign-in as `03-open-source/opentofu/auth.tf`. |
+| Cognito domain | Prefix `model-swap-<part of the stack id>`; the suffix keeps it unique in the Region without the account id. Managed login version 2, with Cognito's default branding (`WebBranding`). |
+| App client `WebClient` | Public client (no secret), authorization code grant with PKCE, scopes `openid` and `aws.cognito.signin.user.admin`, callback and logout URLs = both CloudFront URLs, `ALLOW_USER_AUTH` (choice-based sign-in), refresh token 1 day. |
+| App client `CliClient` | No secret, `USER_PASSWORD_AUTH` only, used by `scripts/get-token.py` for the scripted test user. |
 | Secret `TestUser` | A generated 32-character password for the user `model-swap-test`. |
 | Secret `ProviderKeys` | Name `model-swap/provider-keys`, created with `REPLACE_ME` values for `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. |
 
@@ -26,11 +27,11 @@ Each output is also exported as `ModelSwapBase-<name>` for the other stacks. The
 
 | Output | Used by |
 |--------|---------|
-| `UserPoolId`, `WebClientId`, `CliClientId` | the authorizers of `02-lambda` and `03-agentcore`, `get-token.py`, `deploy-ui.sh` |
-| `CognitoDomain` | `deploy-ui.sh` (logout endpoint) |
-| `UiUrl` | CORS origin of the Lambda API |
-| `BucketName`, `UiDistributionId` | `deploy-ui.sh` |
-| `ProviderKeysSecretArn` | both agent stacks, `set-provider-keys.py`, `check-logs.py` |
+| `UserPoolId`, `WebClientId`, `CliClientId` | `04-gateway`, the authorizers of `02-lambda` and `03-agentcore`, `get-token.py`, `deploy-ui.sh`, `users.sh` |
+| `CognitoDomain` | `04-gateway` (token endpoint), `deploy-ui.sh` (logout endpoint) |
+| `LambdaUiUrl` | CORS origin of the Lambda API; `AgentCoreUiUrl` is the other site |
+| `LambdaUiBucketName`, `LambdaUiDistributionId`, `AgentCoreUiBucketName`, `AgentCoreUiDistributionId` | `deploy-ui.sh` |
+| `ProviderKeysSecretArn` | `02-lambda`, `03-agentcore`, `set-provider-keys.py`, `check-logs.py` |
 | `TestUserSecret` | `create-test-user.py`, `get-token.py` |
 
 ## How do I deploy and destroy it?
@@ -38,33 +39,41 @@ Each output is also exported as `ModelSwapBase-<name>` for the other stacks. The
 From the repo root, after the setup in [`../README.md`](../README.md#how-do-i-deploy-it):
 
 ```bash
+export EMAIL_SENDER=<sender-address>
+(cd 04-aws/01-base && cdk deploy -c sesOnly=true)   # new account only: creates the SES identity, then click the link SES emails
 (cd 04-aws/01-base && cdk deploy)
 OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.venv/bin/python 04-aws/scripts/set-provider-keys.py
 04-aws/.venv/bin/python 04-aws/scripts/create-test-user.py
-(cd 04-aws/01-base && cdk destroy -f)   # last, after the other two stacks are gone
+(cd 04-aws/01-base && cdk destroy -f)   # last, after the other three stacks are gone
 ```
 
-`set-provider-keys.py` reads the two keys from your shell and writes them to the secret. `create-test-user.py` creates the Cognito user (no invitation message) and sets the generated password as permanent.
+`set-provider-keys.py` reads the two keys from your shell and writes them to the secret. `create-test-user.py` creates the Cognito user (no invitation message, a placeholder `example.invalid` address that is never mailed) and sets the generated password as permanent.
 
 ## Why is it built this way?
 
 - **Why not the managed `SecurityHeadersPolicy`?** The custom policy is stricter: it denies frames, sends no referrer, and adds a `frame-ancestors 'none'` header, which a `<meta>` CSP (Content Security Policy) in the page cannot carry ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors)).
 - **Why the admin scope on the web client?** API Gateway's [Cognito authorizer](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) accepts an access token only through a scope, and `aws.cognito.signin.user.admin` is the one that needs no custom resource server. AgentCore checks the client id and the same scope.
-- **Why a second, password-only client?** `get-token.py` signs in with username and password and no browser. The web client has no password flow.
+- **Why does the pool still allow `PASSWORD`?** Only for the scripted test user: `get-token.py` signs in with username and password and no browser, through `CliClient`. People sign in with the emailed code. The open-source track keeps `PASSWORD` the same way.
+- **Why two sites?** Lambda and AgentCore are two applications; each has its own URL and `config.json`. Both live here, not in the compute stacks, because the web client's callback URLs must list both and this stack deploys first.
+- **Why does the username pool show "Username" on the sign-in page?** The pool signs in by username and the username is the email. Asking for "Email" needs `username_attributes=email`, which CloudFormation applies only by replacing the pool.
 - **Why `REPLACE_ME` in the provider-keys secret?** The placeholder stays on purpose: changing the secret's generator makes CloudFormation regenerate the secret and wipe the stored keys. The registry treats the placeholder as no key.
 - **Why does the page find endpoints by discovery?** `config.json` holds the issuer; the page reads the authorize and token endpoints from OIDC discovery. Cognito's discovery document has no end-session endpoint, so `deploy-ui.sh` writes the [logout endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) into the config.
 
 ## What should I watch for?
 
-- Other stacks import the exports, so `cdk destroy` of this stack fails while `ModelSwapLambda` or `ModelSwapAgentCore` exist.
+- Other stacks import the exports, so `cdk destroy` of this stack fails while `ModelSwapGateway`, `ModelSwapLambda` or `ModelSwapAgentCore` exist.
+- Every `cdk` command here needs `EMAIL_SENDER` (the app exits without it).
 - The Cognito domain prefix is built from the stack id; a re-created stack gets a new prefix and a new URL.
-- The deployed CloudFront headers and the browser sign-in through the managed login are not tested.
+- A new SES account is in the sandbox: it sends only to verified addresses.
+- Creating the pool in a new account needs the SES identity verified first; `cdk deploy -c sesOnly=true` creates only that identity so you can click the link.
 
 ## Troubleshooting
 
 | Symptom | Resolution |
 |---------|------------|
-| `cdk destroy` fails with an export in use | Destroy `03-agentcore` and `02-lambda` first. |
+| `cdk destroy` fails with an export in use | Destroy `03-agentcore`, `02-lambda` and `04-gateway` first. |
+| The pool fails to create with an SES error | The sender is not verified. Click the link SES emailed to `EMAIL_SENDER`, then deploy again. |
+| A person gets no code | In the SES sandbox, verify their address in SES or request production access. |
 | `get-token.py` fails with `NotAuthorizedException` | Run `create-test-user.py` so the generated password is set on the user. |
 | OpenAI or Anthropic models fail with no key | The secret still holds `REPLACE_ME`. Run `set-provider-keys.py`. |
 
@@ -74,17 +83,27 @@ OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.
 
 Both agent stacks read the issuer and client ids from the exports of this stack, so another OIDC (OpenID Connect) provider needs changes in both authorizers. Not tested here.
 
+### How do I sign in?
+
+1. An administrator adds you with `04-aws/scripts/users.sh add <you@example.com>`. No password is created and no email is sent.
+2. Open the UI URL of a deployment (`LambdaUiUrl` or `AgentCoreUiUrl`) and choose sign in. Cognito's managed login asks for your username, which is your email.
+3. Cognito emails a one-time code from `EMAIL_SENDER`. Type it. Every later sign-in sends a new code ([sign-in methods](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-authentication-flow-methods.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)).
+
 ### Can I add more users?
 
-Yes. The pool has no self sign-up; add users in the Cognito console or with `admin-create-user`. The scripted `model-swap-test` user is only for the checks.
+Yes: `04-aws/scripts/users.sh add <email>` and `users.sh delete <email>`. The pool has no self sign-up. The scripted `model-swap-test` user is only for the checks.
 
 ### Does the stack hold my OpenAI and Anthropic keys?
 
 It holds the secret `model-swap/provider-keys`. The keys enter it only through `set-provider-keys.py`, from your shell.
 
+### How do I use an SES identity that already exists?
+
+Pass `-c sesIdentity=existing` to `cdk deploy`. The stack then skips creating the identity and points Cognito at the one in the account, so the OpenTofu track and this track can share one sender. Without the flag (a new account) the stack creates the identity. Cognito needs it [verified](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) before the pool is created.
+
 ### Do I need this stack if I deploy only one agent stack?
 
-Yes. `02-lambda` and `03-agentcore` import its user pool, client ids and secret.
+Yes. `04-gateway`, `02-lambda` and `03-agentcore` import its user pool, client ids and secret.
 
 ---
 

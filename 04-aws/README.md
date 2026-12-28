@@ -8,14 +8,15 @@ Four AWS CDK (Cloud Development Kit) apps deploy the agent to AWS Lambda behind 
 
 | Stack | Folder | What it creates | Services |
 |-------|--------|-----------------|----------|
-| `ModelSwapBase` | [`01-base`](./01-base/) | Amazon Cognito user pool and two app clients, private Amazon S3 bucket behind Amazon CloudFront for the UI, two AWS Secrets Manager secrets (provider keys, test user) | ![CDK](https://img.shields.io/badge/AWS-CDK-232F3E?logo=amazonaws&logoColor=white) ![Cognito](https://img.shields.io/badge/Amazon-Cognito-DD344C) ![CloudFront](https://img.shields.io/badge/Amazon-CloudFront-8C4FFF) |
+| `ModelSwapBase` | [`01-base`](./01-base/) | Amazon Cognito user pool (email one-time code sign-in through Amazon SES) and two app clients, two UI sites (each a private Amazon S3 bucket behind Amazon CloudFront), two AWS Secrets Manager secrets (provider keys, test user) | ![CDK](https://img.shields.io/badge/AWS-CDK-232F3E?logo=amazonaws&logoColor=white) ![Cognito](https://img.shields.io/badge/Amazon-Cognito-DD344C) ![CloudFront](https://img.shields.io/badge/Amazon-CloudFront-8C4FFF) |
 | `ModelSwapGateway` | [`04-gateway`](./04-gateway/) | AgentCore Gateway with three MCP-server targets (AWS Knowledge, DeepWiki, Context7) and one Lambda target (`check_python_syntax`), a Cognito resource server and machine client on the `01-base` pool, its secret | ![AgentCore](https://img.shields.io/badge/Amazon-Bedrock%20AgentCore%20Gateway-01A88D) ![Lambda](https://img.shields.io/badge/AWS-Lambda-ED7100?logo=awslambda&logoColor=white) |
 | `ModelSwapLambda` | [`02-lambda`](./02-lambda/) | REST API with a Cognito authorizer, one buffered Lambda function (Python 3.13, arm64, zip), DynamoDB table for sessions and memory, OpenTelemetry traces through the ADOT layer | ![Lambda](https://img.shields.io/badge/AWS-Lambda-ED7100?logo=awslambda&logoColor=white) ![API Gateway](https://img.shields.io/badge/Amazon-API%20Gateway-E7157B) ![DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-C925D1) |
 | `ModelSwapAgentCore` | [`03-agentcore`](./03-agentcore/) | AgentCore Runtime (direct code deployment) with its own execution role and a JWT authorizer on the same Cognito pool, DynamoDB table, every turn inside Strands Box | ![AgentCore](https://img.shields.io/badge/Amazon-Bedrock%20AgentCore-01A88D) ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white) |
 
 - The agent is the one in [`../01-agent`](../01-agent) with the default `coding` pack (the folder of instructions, tools, skills and Model Context Protocol (MCP) servers the agent loads). On AWS it loads the pack's instructions and skills; its tools and MCP servers come from the gateway ([How does the gateway work?](#how-does-the-gateway-work)). The folder number is not the deploy order.
 - Region: `us-east-1`. Profile: `AWS_PROFILE`.
-- `02-lambda` and `03-agentcore` import the exports of `01-base` and `04-gateway`: deploy `01-base`, then `04-gateway`, then the compute stacks; destroy in the reverse order.
+- `04-gateway`, `02-lambda` and `03-agentcore` import exports of `01-base` (`02-lambda` and `03-agentcore` also those of `04-gateway`): deploy `01-base`, then `04-gateway`, then the compute stacks; destroy in the reverse order.
+- Lambda and AgentCore are two separate applications, each with its own UI URL (`LambdaUiUrl`, `AgentCoreUiUrl` outputs of `ModelSwapBase`) and its own API.
 - Why each service exists: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#5-aws-track).
 - The agent code ships as a zip, so the track needs no FastAPI and no Docker.
 - The stacks run the cdk-nag AwsSolutions checks; each suppression has a reason in the code.
@@ -24,6 +25,7 @@ Four AWS CDK (Cloud Development Kit) apps deploy the agent to AWS Lambda behind 
 
 - An AWS account, a profile for it in `AWS_PROFILE`, and Amazon Bedrock access to the models in [`01-agent/model_swap/models.json`](../01-agent/model_swap/models.json) in `us-east-1`.
 - An OpenAI API key and an Anthropic API key (stored in Secrets Manager by a script, never in code).
+- An email address for sign-in codes: an [Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/creating-identities.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) identity, set as `EMAIL_SENDER`. A new SES account is in the [sandbox](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), which sends only to verified addresses: verify each person's address, or request production access.
 - Python 3.13, [`uv`](https://docs.astral.sh/uv/), Node.js with the AWS CDK CLI (`cdk`), the AWS CLI (`deploy-ui.sh` uses `aws s3 sync`), `curl` and `shasum`.
 - The repo environment, because `build-lambda-zip.sh` imports the core package from `01-agent/.venv/bin/python` at the repo root: run `uv sync --project 01-agent --extra dev --extra aws --extra server` once from the repo root.
 - A CDK bootstrapped account (`cdk bootstrap`, see [bootstrapping](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). Do not export `AWS_ACCESS_KEY_ID` of another account.
@@ -41,16 +43,20 @@ export AWS_PROFILE=<your-profile> AWS_REGION=us-east-1
 Deploy in this order:
 
 ```bash
-(cd 04-aws/01-base && cdk deploy)                                   # Cognito, S3, CloudFront, secrets
+export EMAIL_SENDER=<sender-address>                                # Cognito sends sign-in codes from it (SES)
+(cd 04-aws/01-base && cdk deploy -c sesOnly=true)                   # new account only: creates the SES identity; click the link SES emails
+(cd 04-aws/01-base && cdk deploy)                                   # Cognito, two UI sites, secrets (-c sesIdentity=existing reuses an identity already verified in the account)
 OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.venv/bin/python 04-aws/scripts/set-provider-keys.py
 04-aws/.venv/bin/python 04-aws/scripts/create-test-user.py          # password comes from Secrets Manager
+04-aws/scripts/users.sh add <you@example.com>                       # a person: no password, signs in with an emailed code
 (cd 04-aws/04-gateway && cdk deploy)                                # AgentCore Gateway, its Cognito client and secret
 bash 04-aws/scripts/build-lambda-zip.sh                             # Lambda package
 export OTEL_LAYER_ARN=<adot-python-layer-arn>                       # see the note below
 (cd 04-aws/02-lambda && cdk deploy)
 bash 04-aws/scripts/build-lambda-zip.sh --agentcore                 # AgentCore package
 (cd 04-aws/03-agentcore && cdk deploy)
-bash 04-aws/scripts/deploy-ui.sh lambda                             # or: agentcore
+bash 04-aws/scripts/deploy-ui.sh lambda                             # Lambda site
+bash 04-aws/scripts/deploy-ui.sh agentcore                          # AgentCore site
 ```
 
 `OTEL_LAYER_ARN` is the ARN of the AWS Distro for OpenTelemetry (ADOT) Python Lambda layer for your Region. Export it before `cdk deploy`; it is not committed. Take it from the "layer ARNs" table in [Send AI agent telemetry to CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). `02-lambda/lambda_stack.py` exits with a message when the variable is empty.
@@ -64,17 +70,17 @@ The provider keys are read from your shell and written straight to Secrets Manag
 | Lambda | 153 MB (includes the 32 MB `bin/monty` of `programmatic_tool_caller`) | 250 MB unzipped including the layer (CDK uploads through S3) |
 | AgentCore, with Strands Box | 250 MB | 750 MB unzipped, 250 MB zipped ([direct code deployment](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-common-issues.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) |
 
-Sizes are for the `coding` pack. The zipped size of the AgentCore package with Box is not measured. Strands Box is a sandbox that runs the agent under a policy for files, shell and network; how `build-lambda-zip.sh --agentcore` fetches it is in [`03-agentcore`](./03-agentcore/#how-do-i-deploy-and-destroy-it).
+Sizes are for the `coding` pack. The zipped size of the AgentCore package with Box is not measured. These two numbers come from `du -sm 04-aws/build/<target>` after the build and are the only place they are written. Strands Box is a sandbox that runs the agent under a policy for files, shell and network; how `build-lambda-zip.sh --agentcore` fetches it is in [`03-agentcore`](./03-agentcore/#how-do-i-deploy-and-destroy-it).
 
 ### How do I publish the UI again?
 
-After editing `02-web/`, run `bash 04-aws/scripts/deploy-ui.sh [lambda|agentcore]`.
+After editing `02-web/`, run `bash 04-aws/scripts/deploy-ui.sh lambda` and `bash 04-aws/scripts/deploy-ui.sh agentcore`.
 
 - It syncs the page files (`index.html`, `compare.html`, their scripts and `style.css`) and a generated `config.json` to S3 and invalidates CloudFront. The README and the demo recorder of `02-web/` are not published.
 - `config.json` holds the issuer, client id, scope, redirect and logout endpoint (public values). The page finds the authorize and token endpoints through OIDC (OpenID Connect) discovery and always sends the access token.
-- The UI talks to one deployment at a time. Run the command with the other target to switch.
+- Each target has its own site and its own `config.json` pointing at its own API; there is nothing to switch. The Cognito web client lists both site URLs as callback and logout URLs.
 
-Sign in at the CloudFront URL (`UiUrl` output of `ModelSwapBase`) as `model-swap-test`. Its password exists only in Secrets Manager: `create-test-user.py` applies it and `get-token.py` reads it. To add another user, see [Can I add more users?](./01-base/README.md#can-i-add-more-users).
+Open the CloudFront URL of the deployment (`LambdaUiUrl` or `AgentCoreUiUrl` output of `ModelSwapBase`), choose sign in, type your email and then the one-time code Cognito emails you. Add a person with `users.sh add <email>` ([How do I sign in?](./01-base/README.md#how-do-i-sign-in)). The scripted user `model-swap-test` signs in with a password that exists only in Secrets Manager: `create-test-user.py` applies it and `get-token.py` reads it.
 
 ## How do I test a deployment?
 
@@ -114,7 +120,8 @@ Extra checks in `04-aws/scripts/`:
 | `check-logs.py --since-minutes 30 <log-group> ...` | Credentials in logs (provider keys, the gateway client secret, key shapes, JWTs): prints counts only, exits 1 on a hit. |
 | `check-gateway.py` (run with `01-agent/.venv/bin/python`) | Gateway: every target READY, 401 without a token, 403 with a user's token, tools listed through the Strands `auth` block, `check_python_syntax` and an AWS docs tool called. |
 | `gateway-turns.py <URL> [model]` | A deployment: one toolbox turn calls an MCP tool and one calls `check_python_syntax` through the gateway, one builder turn calls a gateway tool from `programmatic_tool_caller`. |
-| `browser-check.py <dir> [name] [toolbox\|builder]` | Chrome through Cognito sign-in, with screenshots saved in `<dir>` (needs Playwright). |
+| `browser-check.py <dir> lambda\|agentcore [name] [toolbox\|builder]` | Chrome on that target's UI, signing in as the test user on the managed login page (username, then password), with a screenshot saved in `<dir>` (needs Playwright). |
+| `users.sh add\|delete <email>` | Adds or removes a person in the Cognito pool; no password. |
 
 ## How is access secured?
 
@@ -215,7 +222,8 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 |---------|------------|
 | `build-lambda-zip.sh` fails on `01-agent/.venv/bin/python` | Run `uv sync --project 01-agent --extra dev --extra aws --extra server` from the repo root. |
 | Every request returns 401 | The token is missing, expired (one hour) or an ID token. Run `get-token.py` again and send it as `Authorization: Bearer`. |
-| The UI shows the old deployment | `deploy-ui.sh` publishes one target at a time. Run it with the target you want. |
+| The UI shows an old page or config | Run `deploy-ui.sh lambda` or `deploy-ui.sh agentcore` again; each publishes only its own site. |
+| `cdk deploy` of `01-base` fails at the user pool with an SES error | The sender is not verified. Click the link SES emailed to `EMAIL_SENDER` and deploy again. |
 
 Symptoms of a single stack are in the Troubleshooting section of its own README.
 

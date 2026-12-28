@@ -1,13 +1,13 @@
 # AGENTS.md (04-aws)
 
-Four CDK (Python) apps that deploy the agent to AWS in us-east-1: `01-base` (Cognito, S3 + CloudFront, secrets),
+Four CDK (Python) apps that deploy the agent to AWS in us-east-1: `01-base` (Cognito with email one-time code sign-in through SES, two UI sites of S3 + CloudFront, secrets),
 `04-gateway` (AgentCore Gateway: the agent's only source of tools), `02-lambda` (API Gateway REST + Lambda),
-`03-agentcore` (AgentCore Runtime + Strands Box). `02` and `03` import the exports of `01` and `04`: deploy `01`, `04`,
+`03-agentcore` (AgentCore Runtime + Strands Box). `04` imports exports of `01`; `02` and `03` import those of `01` and `04`: deploy `01`, `04`,
 then `02`/`03`; destroy in reverse. Commands and decisions with doc links: `README.md` and one README per stack.
 
 ```mermaid
 flowchart LR
-  user["Browser or script"] -->|"UI"| cf["CloudFront + S3 (01-base)"]
+  user["Browser or script"] -->|"UI: one site per stack"| cf["2 x CloudFront + S3 (01-base)"]
   user -->|"sign in"| cog["Cognito (01-base)"]
   user -->|"POST /invocations, access token"| apigw["API Gateway REST + Cognito authorizer"]
   apigw --> lam["Lambda handler.py"] --> agent["model_swap.api.handle"]
@@ -29,11 +29,12 @@ flowchart LR
 uv sync --project 01-agent --extra dev --extra aws --extra server        # repo root: build-lambda-zip.sh uses 01-agent/.venv
 uv venv --python 3.13 04-aws/.venv && uv pip install --python 04-aws/.venv/bin/python -r 04-aws/requirements.txt
 export AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OTEL_LAYER_ARN=<adot-python-layer-arn>
+export EMAIL_SENDER=<ses-sender>                       # every cdk command in 01-base needs it
 bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/build/ (gitignored); needed before cdk in 02/03
 (cd 04-aws/<folder> && cdk synth)                      # cdk-nag AwsSolutions runs here
 ```
 
-- Deploy order: `01-base`, `set-provider-keys.py`, `create-test-user.py`, `04-gateway`, build, `02-lambda`, build `--agentcore`, `03-agentcore`, `deploy-ui.sh lambda|agentcore`.
+- Deploy order: `01-base` (new account: `cdk deploy -c sesOnly=true` first, click the SES link; an identity already in the account: `-c sesIdentity=existing`), `set-provider-keys.py`, `create-test-user.py`, `users.sh add <email>`, `04-gateway`, build, `02-lambda`, build `--agentcore`, `03-agentcore`, `deploy-ui.sh lambda`, `deploy-ui.sh agentcore` (each publishes its own site; nothing to switch).
 - Destroy order: `03-agentcore`, `02-lambda`, `04-gateway`, `01-base` (`cdk destroy -f` in each folder).
 - Gateway checks: `01-agent/.venv/bin/python 04-aws/scripts/check-gateway.py` (targets, auth, two tool calls) and `scripts/gateway-turns.py <URL> [model]` (MCP tool, Lambda target, `programmatic_tool_caller` through a deployment). Both need the Strands venv, not `04-aws/.venv`.
 - `OTEL_LAYER_ARN` is required by every `cdk` command in `02-lambda`, `destroy` included (`lambda_stack.py` exits without it). Take it from the AWS page linked in `lambda_stack.py`.
@@ -44,7 +45,8 @@ bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/bu
 - `stack_common.py`: what both compute stacks share (sessions table with TTL `expireAt`, five DynamoDB actions, `GetSecretValue` only, Bedrock model ARNs).
 - `02-lambda/handler.py`: plain `def handler(event, context)`, answers `{"events": [...]}`; no streaming.
 - `03-agentcore/entrypoint.py` (trusted side), `box_runner.py` (writes `box.toml` + `policy.dw` per request, starts Box), `box_agent.py` (workload inside Box).
-- `scripts/_stack.py` reads stack outputs; the scripts use it instead of hard-coded names.
+- `scripts/_stack.py` reads stack outputs; the scripts use it instead of hard-coded names. UI outputs are `LambdaUi*` and `AgentCoreUi*` (`Url`, `BucketName`, `DistributionId`).
+- `scripts/users.sh add|delete <email>`: people in the pool, no password. `create-test-user.py` and `get-token.py`: the scripted test user (password).
 - `04-gateway/gateway_stack.py`: Gateway, three MCP-server targets (`MCP_TARGETS`), Lambda target `codecheck` (`tool/handler.py` + the pack's `tools/_syntax.py`, copied to `build/gateway-tool` at synth), Cognito resource server + machine client on the base pool, client secret. Add a tool or server: `04-gateway/README.md`.
 - `gateway/mcp.lambda.json` (Strands `auth` block) and `gateway/mcp.agentcore.json` (`Bearer ${GATEWAY_TOKEN}`, a Box placeholder): the agent's servers file, copied into the zips as `mcp.gateway.json`. Both keep the same `tool_filters.allowed` list; a new target needs a line in both.
 
@@ -59,6 +61,9 @@ Gateway: both set `MCP_GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_SCOPE`. Lambda a
 
 - The Lambda zip ships no `opentelemetry*` (the ADOT layer provides it). The AgentCore zip needs `bin/opentelemetry-instrument` and takes OpenTelemetry, `protobuf` and `pyyaml` from `aws-opentelemetry-distro`, not from `uv.lock`.
 - botocore OpenTelemetry instrumentation stays off: it puts the role's temporary access key id in spans.
+- Sign-in matches `03-open-source/opentofu/auth.tf`: Essentials, `EMAIL_OTP` + `PASSWORD` first factors (`PASSWORD` only for the scripted user), managed login v2, SES, no MFA, admin-created users. The pool signs in by username (the email is the username): `username_attributes=email` would replace the pool, which holds the users.
+- The SES identity is created by `01-base` unless `-c sesIdentity=existing`; the OpenTofu track's identity can be shared that way. Creating the pool needs the identity verified.
+- The two UI sites live in `01-base`, not in the compute stacks, because the web client's callback and logout URLs list both. Removing a site's export while a stack imports it fails: change the importer first.
 - The `REPLACE_ME` placeholder of the provider-keys secret stays: changing the generator regenerates the secret and wipes the keys.
 - `cloud_watch_role=True` on the REST API changes an account-wide API Gateway setting.
 - AgentCore answers CORS preflight with `*`; the CDK construct cannot restrict it.
@@ -80,11 +85,11 @@ Gateway: both set `MCP_GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_SCOPE`. Lambda a
 ## Boundaries
 
 - Always: keep cdk-nag AwsSolutions on every app with a reason on each suppression; adapters call only `model_swap.api.handle`; use `AWS_PROFILE` and placeholders in docs.
-- Ask first: `cdk deploy` or `destroy`, anything that changes the Cognito user pool (including the gateway's resource server and client), IAM or the CloudFront headers, adding a dependency to the zips.
+- Ask first: `cdk deploy` or `destroy`, anything that changes the Cognito user pool (including the gateway's resource server and client; check `cdk diff` for a replacement), IAM or the CloudFront headers, adding a dependency to the zips.
 - Never: create or change a resource outside CDK (the gateway secret, client and targets come from `04-gateway`); put the gateway client secret in a servers file, an environment block or the box.
 - Never: write an account id, ARN, key or password in the repo (including `OTEL_LAYER_ARN`); change the `REPLACE_ME` generator; put FastAPI or Docker in this track; switch the runtime to IAM inbound auth without changing how `entrypoint.py` reads the user; set `AGENT_SANDBOX=box` outside Box.
 
 ## State
 
 - Deployed to us-east-1 with the current code, gateway included, and checked on 2026-12-28: 401 without a token on both stacks and on the gateway, 403 with a user token on the gateway, `live_swap.py --url` green on both with OpenAI, Anthropic, Nova 2 Lite and gpt-oss-120b, `gateway-turns.py` green on both, `check-logs.py` 0 hits. History across a Lambda cold start and a new AgentCore session, and `shell` inside Box, were last checked on 2026-12-27.
-- Not verified: the Lambda `auth` block refreshing an expired token in a warm environment (tokens last one hour), browser sign-in against Cognito, the 25 s cancel on Lambda, Box cancellation and cleanup, DynamoDB memory on AWS, the CloudFront headers on the deployed UI, what `cdk destroy` does to the account-wide API Gateway CloudWatch role.
+- Not verified: the Lambda `auth` block refreshing an expired token in a warm environment (tokens last one hour), the emailed code arriving and being accepted in a browser, a fresh-account first deploy (`sesOnly`), the 25 s cancel on Lambda, Box cancellation and cleanup, DynamoDB memory on AWS, what `cdk destroy` does to the account-wide API Gateway CloudWatch role.

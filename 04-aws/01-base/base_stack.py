@@ -3,32 +3,27 @@
 Both agent stacks (02-lambda, 03-agentcore) import what they need from the outputs of this one.
 """
 
+import os
+
 from aws_cdk import CfnOutput, Duration, Fn, RemovalPolicy, Stack
 from aws_cdk import aws_cloudfront as cloudfront
 from aws_cdk import aws_cloudfront_origins as origins
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
+from aws_cdk import aws_ses as ses
 from cdk_nag import NagPackSuppression, NagSuppressions
 from constructs import Construct
 
 TEST_USERNAME = "model-swap-test"
+SITES = ("Lambda", "AgentCore")  # one UI site per compute stack
 
 
 class BaseStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        # ---- UI host: a private bucket that only CloudFront can read (origin access control) ----
-        bucket = s3.Bucket(
-            self,
-            "UiBucket",
-            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
-            encryption=s3.BucketEncryption.S3_MANAGED,
-            enforce_ssl=True,
-            removal_policy=RemovalPolicy.DESTROY,
-            auto_delete_objects=True,
-        )
+        # ---- UI hosts: per compute stack, a private bucket that only CloudFront can read (origin access control) ----
         # Stricter than the managed SecurityHeadersPolicy (which sends X-Frame-Options SAMEORIGIN and a
         # strict-origin-when-cross-origin referrer): frames are denied, no referrer is sent, and the CSP header
         # carries frame-ancestors, which the page's <meta> CSP cannot
@@ -52,24 +47,40 @@ class BaseStack(Stack):
                 ),
             ),
         )
-        distribution = cloudfront.Distribution(
-            self,
-            "Ui",
-            default_root_object="index.html",
-            default_behavior=cloudfront.BehaviorOptions(
-                origin=origins.S3BucketOrigin.with_origin_access_control(bucket),
-                viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-                response_headers_policy=headers,
-            ),
-        )
-        ui_url = f"https://{distribution.distribution_domain_name}"
+        sites = {name: self._site(name, headers) for name in SITES}
+        ui_urls = [f"https://{d.distribution_domain_name}/" for _, d in sites.values()]
+
+        # ---- Sign-in codes by email: Cognito sends them from a verified Amazon SES identity ----
+        # https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html
+        # Fresh account: the identity is created here and SES emails a link to verify it; click it before the pool
+        # is created (`cdk deploy -c sesOnly=true` first, see README). An identity that already exists in the account
+        # (for example the open-source track's) is reused with `-c sesIdentity=existing`, so both tracks share one sender.
+        sender = os.environ.get("EMAIL_SENDER", "")
+        if "@" not in sender:
+            raise SystemExit(
+                "Set EMAIL_SENDER to the address Cognito sends sign-in codes from (an SES identity)."
+            )
+        if self.node.try_get_context("sesIdentity") != "existing":
+            ses.EmailIdentity(self, "Sender", identity=ses.Identity.email(sender))
+        if self.node.try_get_context("sesOnly") == "true":
+            return
 
         # ---- Sign-in: no self sign-up; the owner creates users ----
+        # Same as 03-open-source/opentofu/auth.tf: Essentials plan, email one-time code (EMAIL_OTP) for people,
+        # PASSWORD only for the scripted test user, no MFA, managed login version 2.
+        # https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-authentication-flow-methods.html
         pool = cognito.UserPool(
             self,
             "Users",
             self_sign_up_enabled=False,
             sign_in_aliases=cognito.SignInAliases(username=True),
+            feature_plan=cognito.FeaturePlan.ESSENTIALS,
+            sign_in_policy=cognito.SignInPolicy(
+                allowed_first_auth_factors=cognito.AllowedFirstAuthFactors(password=True, email_otp=True)
+            ),
+            mfa=cognito.Mfa.OFF,
+            email=cognito.UserPoolEmail.with_ses(from_email=sender, ses_region="us-east-1"),
+            auto_verify=cognito.AutoVerifiedAttrs(email=True),
             password_policy=cognito.PasswordPolicy(
                 min_length=12,
                 require_lowercase=True,
@@ -84,7 +95,10 @@ class BaseStack(Stack):
         # the stack id makes it unique without putting the account id in a public URL.
         suffix = Fn.select(2, Fn.split("-", Fn.select(2, Fn.split("/", self.stack_id))))
         domain = pool.add_domain(
-            "Domain", cognito_domain=cognito.CognitoDomainOptions(domain_prefix=f"model-swap-{suffix}")
+            "Domain",
+            cognito_domain=cognito.CognitoDomainOptions(domain_prefix=f"model-swap-{suffix}"),
+            # Managed login version 2 shows the passwordless options; the classic hosted UI does not.
+            managed_login_version=cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
         )
         # The browser signs in with authorization code + PKCE (a public client has no secret).
         # The admin scope is the one API Gateway's Cognito authorizer accepts on an access token
@@ -92,16 +106,24 @@ class BaseStack(Stack):
         web_client = pool.add_client(
             "WebClient",
             generate_secret=False,
-            auth_flows=cognito.AuthFlow(),
+            # ALLOW_USER_AUTH: choice-based sign-in, which managed login needs for the emailed code.
+            auth_flows=cognito.AuthFlow(user=True),
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
                 scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.COGNITO_ADMIN],
-                callback_urls=[f"{ui_url}/"],
-                logout_urls=[f"{ui_url}/"],
+                callback_urls=ui_urls,
+                logout_urls=ui_urls,
             ),
             # Access and ID tokens keep Cognito's default of one hour (CreateUserPoolClient API reference).
             refresh_token_validity=Duration.days(1),
             prevent_user_existence_errors=True,
+        )
+        cognito.CfnManagedLoginBranding(
+            self,
+            "WebBranding",
+            user_pool_id=pool.user_pool_id,
+            client_id=web_client.user_pool_client_id,
+            use_cognito_provided_values=True,
         )
         # The token script signs in with username and password (no browser); no OAuth, no secret.
         cli_client = pool.add_client(
@@ -147,10 +169,16 @@ class BaseStack(Stack):
             "WebClientId": web_client.user_pool_client_id,
             "CliClientId": cli_client.user_pool_client_id,
             "CognitoDomain": domain.base_url(),
-            "UiUrl": ui_url,
-            "BucketName": bucket.bucket_name,
-            "UiDistributionId": distribution.distribution_id,
             "TestUserSecret": test_secret.secret_name,
+            **{
+                f"{name}{key}": value
+                for name, (bucket, dist) in sites.items()
+                for key, value in {
+                    "UiUrl": f"https://{dist.distribution_domain_name}",
+                    "UiBucketName": bucket.bucket_name,
+                    "UiDistributionId": dist.distribution_id,
+                }.items()
+            },
         }.items():
             CfnOutput(self, f"Out{name}", value=value, export_name=f"{construct_id}-{name}")
 
@@ -168,36 +196,6 @@ class BaseStack(Stack):
                 NagPackSuppression(
                     id="AwsSolutions-COG8",
                     reason="The Plus feature plan is paid; one test user and no self sign-up.",
-                ),
-            ],
-        )
-        NagSuppressions.add_resource_suppressions(
-            bucket,
-            [
-                NagPackSuppression(
-                    id="AwsSolutions-S1",
-                    reason="Static UI assets only; access logging adds a second bucket for no information.",
-                )
-            ],
-            apply_to_children=True,
-        )
-        NagSuppressions.add_resource_suppressions(
-            distribution,
-            [
-                NagPackSuppression(
-                    id="AwsSolutions-CFR1",
-                    reason="Public static sample UI; no geographic restriction wanted.",
-                ),
-                NagPackSuppression(
-                    id="AwsSolutions-CFR2",
-                    reason="A WAF costs more than the whole sample; the UI is static and the API behind it needs a Cognito token.",
-                ),
-                NagPackSuppression(
-                    id="AwsSolutions-CFR3", reason="Access logs of a static sample UI are not needed."
-                ),
-                NagPackSuppression(
-                    id="AwsSolutions-CFR4",
-                    reason="The default CloudFront certificate cannot set a minimum TLS version; no custom domain here.",
                 ),
             ],
         )
@@ -235,3 +233,56 @@ class BaseStack(Stack):
                 ),
             ],
         )
+
+    def _site(self, name: str, headers: cloudfront.ResponseHeadersPolicy):
+        """One UI site: a private bucket behind CloudFront. Returns (bucket, distribution)."""
+        bucket = s3.Bucket(
+            self,
+            f"{name}UiBucket",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            removal_policy=RemovalPolicy.DESTROY,
+            auto_delete_objects=True,
+        )
+        distribution = cloudfront.Distribution(
+            self,
+            f"{name}Ui",
+            default_root_object="index.html",
+            default_behavior=cloudfront.BehaviorOptions(
+                origin=origins.S3BucketOrigin.with_origin_access_control(bucket),
+                viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                response_headers_policy=headers,
+            ),
+        )
+        NagSuppressions.add_resource_suppressions(
+            bucket,
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-S1",
+                    reason="Static UI assets only; access logging adds a second bucket for no information.",
+                )
+            ],
+            apply_to_children=True,
+        )
+        NagSuppressions.add_resource_suppressions(
+            distribution,
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-CFR1",
+                    reason="Public static sample UI; no geographic restriction wanted.",
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-CFR2",
+                    reason="A WAF costs more than the whole sample; the UI is static and the API behind it needs a Cognito token.",
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-CFR3", reason="Access logs of a static sample UI are not needed."
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-CFR4",
+                    reason="The default CloudFront certificate cannot set a minimum TLS version; no custom domain here.",
+                ),
+            ],
+        )
+        return bucket, distribution

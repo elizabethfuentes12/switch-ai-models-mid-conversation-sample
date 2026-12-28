@@ -20,7 +20,16 @@ secret = json.loads(
 idp = boto3.client("cognito-idp", region_name=REGION)
 pool = base["UserPoolId"]
 try:
-    idp.admin_create_user(UserPoolId=pool, Username=secret["username"], MessageAction="SUPPRESS")
+    # The pool needs an email or a password at creation (email sign-in codes); the address is never mailed.
+    idp.admin_create_user(
+        UserPoolId=pool,
+        Username=secret["username"],
+        MessageAction="SUPPRESS",
+        UserAttributes=[
+            {"Name": "email", "Value": f"{secret['username']}@example.invalid"},
+            {"Name": "email_verified", "Value": "true"},
+        ],
+    )
 except idp.exceptions.UsernameExistsException:
     pass
 idp.admin_set_user_password(

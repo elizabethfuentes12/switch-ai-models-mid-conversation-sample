@@ -1,8 +1,8 @@
-"""Drive the deployed UI in a real Chrome: sign in on the Cognito hosted page, switch models, screenshot.
+"""Drive a deployed UI in a real Chrome: sign in on the Cognito managed login page (the scripted test user's password), switch models, screenshot.
 
-    AWS_PROFILE=<profile> python scripts/browser-check.py <shots-dir> [name] [mode]
+    AWS_PROFILE=<profile> python scripts/browser-check.py <shots-dir> lambda|agentcore [name] [mode]
 
-`name` is the screenshot file (default aws-ui-conversation), `mode` the UI mode (default toolbox).
+The target picks the UI site. `name` is the screenshot file (default aws-ui-conversation), `mode` the UI mode (default toolbox).
 The prompts follow the coding pack; builder asks for a file written and run with the shell tool,
 which only the AgentCore target (inside Strands Box) has.
 
@@ -20,8 +20,11 @@ from playwright.sync_api import sync_playwright
 
 shots = Path(sys.argv[1])
 shots.mkdir(parents=True, exist_ok=True)
-name = sys.argv[2] if len(sys.argv) > 2 else "aws-ui-conversation"
-mode = sys.argv[3] if len(sys.argv) > 3 else "toolbox"
+target = sys.argv[2] if len(sys.argv) > 2 else ""
+if target not in ("lambda", "agentcore"):
+    raise SystemExit("usage: browser-check.py <shots-dir> lambda|agentcore [name] [mode]")
+name = sys.argv[3] if len(sys.argv) > 3 else "aws-ui-conversation"
+mode = sys.argv[4] if len(sys.argv) > 4 else "toolbox"
 BROKEN = "def average(values):\n    total = sum(values)\n    return total / len(values\n"
 PROMPTS = {
     "toolbox": [
@@ -45,6 +48,7 @@ PROMPTS = {
     ],
 }
 base = outputs("ModelSwapBase")
+ui_url = base["LambdaUiUrl" if target == "lambda" else "AgentCoreUiUrl"]
 cred = json.loads(
     boto3.client("secretsmanager", region_name=REGION).get_secret_value(SecretId=base["TestUserSecret"])[
         "SecretString"
@@ -56,14 +60,17 @@ with sync_playwright() as p:
     )
     errors = []
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-    page.goto(base["UiUrl"] + "/")
+    page.goto(ui_url + "/")
     page.wait_for_load_state("networkidle")
     page.click("#auth-button")
     page.wait_for_selector("input[name=username]:visible")
     page.locator("input[name=username]:visible").fill(cred["username"])
+    page.locator("input[name=username]:visible").press(
+        "Enter"
+    )  # managed login v2 asks for the password on a second step
     page.locator("input[name=password]:visible").fill(cred["password"])
     page.locator("input[name=password]:visible").press("Enter")
-    page.wait_for_url(base["UiUrl"] + "/**", timeout=30000)
+    page.wait_for_url(ui_url + "/**", timeout=30000)
     page.wait_for_selector("#model option", state="attached", timeout=30000)
     print("signed in:", page.inner_text("#auth-state").strip()[:60])
     if mode != "toolbox":

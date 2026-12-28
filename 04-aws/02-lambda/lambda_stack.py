@@ -48,7 +48,7 @@ class LambdaStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        ui_url = Fn.import_value("ModelSwapBase-UiUrl")
+        ui_url = Fn.import_value("ModelSwapBase-LambdaUiUrl")
         pool = cognito.UserPool.from_user_pool_id(self, "Users", Fn.import_value("ModelSwapBase-UserPoolId"))
         keys = secretsmanager.Secret.from_secret_complete_arn(
             self, "ProviderKeys", Fn.import_value("ModelSwapBase-ProviderKeysSecretArn")

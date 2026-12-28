@@ -2,11 +2,11 @@
 
 This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gateway REST API. The Cognito authorizer validates the token, Lambda answers one JSON document per turn, and Amazon DynamoDB holds the history, so a cold start keeps the context.
 
-![All three stacks of the AWS track (this README covers the Lambda stack): the browser calls an API Gateway REST API with a Cognito authorizer, which invokes the Lambda function running handler.py and the agent; the function reads provider keys from Secrets Manager, stores sessions and memory in DynamoDB, calls OpenAI, Anthropic and Amazon Bedrock models and sends traces to CloudWatch](../images/architecture.png)
+![The four stacks of the AWS track (this README covers the Lambda stack): the browser calls an API Gateway REST API with a Cognito authorizer, which invokes the Lambda function running handler.py and the agent; the function reads provider keys from Secrets Manager, stores sessions and memory in DynamoDB, calls OpenAI, Anthropic and Amazon Bedrock models and sends traces to CloudWatch](../images/architecture.png)
 
 ## What does this stack create?
 
-`ModelSwapLambda` (`lambda_stack.py`) imports the user pool, the UI URL and the provider-keys secret from `ModelSwapBase`, and the gateway URL, issuer, scope and client secret from `ModelSwapGateway`.
+`ModelSwapLambda` (`lambda_stack.py`) imports the user pool, the Lambda UI URL (`LambdaUiUrl`) and the provider-keys secret from `ModelSwapBase`, and the gateway URL, issuer, scope and client secret from `ModelSwapGateway`.
 
 | Resource | Settings |
 |----------|----------|
@@ -31,7 +31,7 @@ The function has no Function URL. Its only invoke permission comes from the API 
 
 ## How do I deploy and destroy it?
 
-Deploy [`04-gateway`](../04-gateway/) first: this stack imports its exports. Build the zip, give the ADOT layer ARN, deploy, then publish the UI against this API:
+Deploy [`04-gateway`](../04-gateway/) first: this stack imports its exports. Build the zip, give the ADOT layer ARN, deploy, then publish the Lambda UI site (its own bucket and URL, created by `01-base`) against this API:
 
 ```bash
 bash 04-aws/scripts/build-lambda-zip.sh
