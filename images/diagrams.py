@@ -320,12 +320,24 @@ def web() -> Diagram:
         "Amazon S3<div>index.html, app.js,</div><div>style.css, config.json</div>", "s3", STORAGE, 440, 60
     )
     cg = d.aws("Amazon Cognito<div>managed login (code + PKCE)</div>", "cognito", SECURITY, 220, 250)
-    d.group("The back end that config.json names (Bearer access token)", "#147EBA", 180, 400, 720, 200)
+    d.group("The back end that config.json names", "#147EBA", 180, 400, 720, 200)
     backs = [
-        d.aws("Amazon API Gateway<div>+ AWS Lambda</div>", "api_gateway", INTEGRATION, 260, 470),
-        d.aws("Amazon Bedrock<div>AgentCore Runtime</div>", "bedrock_agentcore", AI, 500, 470),
         d.aws(
-            "AWS Lambda MicroVMs<div>via CloudFront /mvm/*, token from the broker</div>",
+            "Amazon API Gateway + AWS Lambda<div>Bearer access token</div>",
+            "api_gateway",
+            INTEGRATION,
+            260,
+            470,
+        ),
+        d.aws(
+            "Amazon Bedrock AgentCore Runtime<div>Bearer access token</div>",
+            "bedrock_agentcore",
+            AI,
+            500,
+            470,
+        ),
+        d.aws(
+            "AWS Lambda MicroVMs<div>MicroVM token from the broker,</div><div>calls through CloudFront /mvm/*</div>",
             "lambda",
             COMPUTE,
             740,
@@ -335,8 +347,18 @@ def web() -> Diagram:
     d.edge(u, cf, REQUEST, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
     d.edge(cf, s3, REQUEST)
     d.edge(u, cg, AUTH, points=[(150, 200), (150, 280)], entry="entryX=0;entryY=0.5;")
-    for b, x in zip(backs, (290, 530, 770)):
+    for b, x in zip(backs[:2], (290, 530)):
         d.edge(u, b, REQUEST, points=[(150, 200), (150, 440), (x, 440)], entry="entryX=0.5;entryY=0;")
+    # MicroVM calls are same-origin: CloudFront /mvm/* sends them to the caller's MicroVM (03-open-source web.tf).
+    d.edge(
+        cf,
+        backs[2],
+        REQUEST,
+        exit_="exitX=1;exitY=0.9;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(380, 114), (380, 215), (770, 215)],
+    )
+    d.note("/mvm/* to your MicroVM", 600, 192, 170)
     d.legend(110, 650, [LEGEND[0], LEGEND[3]])
     return d
 
