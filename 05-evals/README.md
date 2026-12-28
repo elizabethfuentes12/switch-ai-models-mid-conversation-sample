@@ -1,6 +1,6 @@
 # Evaluate a Model-Switching Agent with Strands Evals
 
-These experiments use the [Strands Evals SDK](https://strandsagents.com/docs/user-guide/evals-sdk/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) to test the sample's agent with real models and code-based evaluators (no LLM judge). Each answers one question about model switching or the three modes.
+Experiments on the sample's agent with real models. Two use the [Strands Evals SDK](https://strandsagents.com/docs/user-guide/evals-sdk/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) with code-based evaluators (no LLM judge); the third measures tokens. Each answers one question about model switching or the three modes.
 
 ## What can I measure?
 
@@ -8,9 +8,9 @@ These experiments use the [Strands Evals SDK](https://strandsagents.com/docs/use
 |---|---|---|
 | `context_after_switch.py` | Does the second model answer from what the first model was told, in each mode? | `Contains` on the second answer |
 | `tools_per_mode.py` | Does each mode use the capability it has: the pack tool in toolbox and SDK, a skill in builder? | `ToolCalled` on the tools the model called |
-| `mode_tokens.py` | How many input and output tokens does each mode use for the same question? | none: prints a table |
+| `mode_tokens.py` | How many input and output tokens does each mode use for the same question? | none: prints a table, median of `--runs` new sessions (default 3) |
 
-The experiments call `agent_turns.py`, which runs each turn through `model_swap.api` (the request contract every deployment serves) and returns the answer and the names of the tools called.
+All three run turns through `model_swap.api`, the request contract every deployment serves. The two Strands Evals experiments do it through `agent_turns.py`, which returns the answer and the names of the tools called.
 
 ## How do I run them?
 
@@ -25,7 +25,7 @@ cd 05-evals
 ../01-agent/.venv/bin/python mode_tokens.py
 ```
 
-All three take `--models` with a comma-separated list of model specs from `01-agent/model_swap/models.json`. Bedrock models need `AWS_PROFILE`, `AWS_REGION` and `BEDROCK_ENABLED=true`. Ollama models need Ollama on `127.0.0.1:11434`; Ollama is optional, so skip those models with `--models`.
+By default they use `openai/gpt-6-luna` and `anthropic/claude-haiku-5-5`. `--models` takes a comma-separated list of other specs from `01-agent/model_swap/models.json`; `context_after_switch.py` also takes `--modes` and `mode_tokens.py` `--runs`. Bedrock models need `AWS_PROFILE`, `AWS_REGION` and `BEDROCK_ENABLED=true`; Ollama models need Ollama on `127.0.0.1:11434` with the model pulled.
 
 ## What does a run look like?
 
