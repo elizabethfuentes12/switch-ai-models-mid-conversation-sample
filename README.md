@@ -18,7 +18,7 @@ The default `coding` pack makes it a coding assistant. To build another agent, a
 | [04-aws](./04-aws/) | AWS track with AWS CDK (Cloud Development Kit): Amazon API Gateway + AWS Lambda, and Amazon Bedrock AgentCore Runtime with Strands Box | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
 | [05-evals](./05-evals/) | Experiments with the Strands Evals SDK: context after a model switch, tools per mode, tokens per mode | ![Strands Evals](https://img.shields.io/badge/Strands-Evals_SDK-545B64) |
 
-![One agent receives requests from open-source hosts (a laptop, or a container image on any platform, here AWS Lambda MicroVMs) and AWS hosts (AWS Lambda, Amazon Bedrock AgentCore Runtime) and calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, with each user's conversation in storage](images/architecture.png)
+![One agent receives requests from three hosts: the open-source FastAPI server (on a laptop, or in a container image with Ollama, here AWS Lambda MicroVMs), AWS Lambda and Amazon Bedrock AgentCore Runtime. It calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, uses the pack's MCP servers, and keeps each user's conversation in storage](images/architecture.png)
 
 ## What are the three modes?
 
