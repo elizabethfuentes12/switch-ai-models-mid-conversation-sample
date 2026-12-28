@@ -18,10 +18,6 @@ This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. 
 
 ![One agent receives requests from four hosts (laptop, AWS Lambda, Amazon Bedrock AgentCore Runtime, AWS Lambda MicroVMs) and calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, with each user's conversation in storage](images/architecture.png)
 
-Editable source: [`images/architecture.drawio`](images/architecture.drawio), generated with `uv run python images/diagrams.py`.
-
-Design and the reason for each file: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The request contract every deployment serves: [docs/API.md](docs/API.md). What the model receives in each mode and how to add a tool or a skill: [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md).
-
 ## What are the three modes?
 
 The same agent runs in three modes, so you can compare what the harness adds. Each GIF is one real conversation in the web UI: a project is under way, then two more turns go to two other models, and each answer builds on what an earlier model said or did. The divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model. Waiting for a model is sped up; typing and finished answers play at normal speed.
