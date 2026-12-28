@@ -28,7 +28,7 @@ flowchart LR
 uv sync --extra dev --extra aws --extra server     # Python 3.13; uv.lock pins every package
 .venv/bin/pytest                                   # offline tests, FakeModel, no network
 .venv/bin/ruff check --fix 01-agent && .venv/bin/ruff format 01-agent
-gitleaks detect --source . --redact                # before every commit (pre-commit runs it too)
+gitleaks detect --source . --redact                # before every commit
 uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 # real check: keys in the environment, Bedrock through AWS_PROFILE; skip a local Ollama with a closed port
 AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 .venv/bin/python 01-agent/tests/live_swap.py \
