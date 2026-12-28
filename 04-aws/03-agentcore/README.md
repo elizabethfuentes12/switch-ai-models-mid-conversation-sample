@@ -2,7 +2,7 @@
 
 The agent (a Strands Agents harness agent) is deployed as a zip to Amazon Bedrock AgentCore Runtime (direct code deployment). A Cognito JWT (JSON Web Token) authorizer guards the endpoint and the conversation lives in Amazon DynamoDB. Every turn runs inside Strands Box, a sandbox that runs the agent under a policy for files, shell and network, so builder mode can write and run code without reaching credentials.
 
-![The four stacks of the AWS track (this README covers the AgentCore stack): the browser calls the AgentCore Runtime endpoint with a Cognito access token, the runtime validates the JWT and starts each turn inside Strands Box, which reaches DynamoDB, Amazon Bedrock models, OpenAI, Anthropic and the AgentCore Gateway (for tools) only through egress routes, with traces going to CloudWatch](../images/architecture.png)
+![AWS architecture of four CDK stacks. The base stack holds two CloudFront and S3 UI sites, one for Lambda and one for AgentCore, each with a config.json that names only its own API, and Cognito, which emails a one-time code through Amazon SES. The browser calls API Gateway with Lambda, or AgentCore Runtime with Strands Box. Both agents get their tools from the AgentCore Gateway](../images/architecture.png)
 
 ## What does this stack create?
 

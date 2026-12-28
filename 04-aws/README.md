@@ -2,7 +2,7 @@
 
 Four AWS CDK (Cloud Development Kit) apps deploy the agent to AWS Lambda behind Amazon API Gateway, or to Amazon Bedrock AgentCore Runtime. The conversation and a per-user memory live in Amazon DynamoDB, so a cold start or a new AgentCore session keeps the context. Every tool and MCP server reaches the agent through one Amazon Bedrock AgentCore Gateway.
 
-![AWS CDK stacks: base (CloudFront, S3, Cognito), a Lambda agent stack, an AgentCore Runtime stack with Strands Box, and a gateway stack. Both agents call the Amazon Bedrock AgentCore Gateway, which checks Cognito tokens and forwards to a check_python_syntax Lambda target and to the AWS Knowledge, DeepWiki and Context7 MCP servers. DynamoDB, Secrets Manager and CloudWatch serve both agents; model calls go to external providers](images/architecture.png)
+![AWS architecture of four CDK stacks. The base stack holds two CloudFront and S3 UI sites, one for Lambda and one for AgentCore, each with a config.json that names only its own API, and Cognito, which emails a one-time code through Amazon SES. The browser calls API Gateway with Lambda, or AgentCore Runtime with Strands Box. Both agents get their tools from the AgentCore Gateway](images/architecture.png)
 
 ## What are the four CDK apps?
 

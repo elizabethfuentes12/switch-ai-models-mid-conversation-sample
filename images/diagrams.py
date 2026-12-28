@@ -104,6 +104,7 @@ class Diagram:
         extra = {
             "right": "labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;",
             "top": "verticalLabelPosition=top;verticalAlign=bottom;",
+            "topleft": "labelPosition=left;verticalLabelPosition=top;align=right;verticalAlign=bottom;",
         }.get(label_pos, "")
         return self._vertex(label, ICON.format(color=color, icon=icon) + extra, x, y, 60, 60)
 
@@ -408,7 +409,7 @@ def agent() -> Diagram:
 
 
 def web() -> Diagram:
-    """02-web: the static page, Cognito sign-in and the back ends it can call."""
+    """02-web: the page, the site that serves it, email-code sign-in and the back ends it can call."""
     d = Diagram("web")
     u = d.brand(
         "The page in your browser<div>HTML, CSS, JavaScript</div><div>(no build step)</div>",
@@ -417,16 +418,19 @@ def web() -> Diagram:
         170,
         60,
     )
-    lap = d.brand("Laptop: FastAPI serves 02-web<div>and the agent, no sign-in</div>", "fastapi", 0, 470, 60)
+    lap = d.brand("Laptop: FastAPI serves<div>the page and the agent,</div><div>no sign-in</div>", "fastapi", 0, 470, 60)
     d.region("AWS Cloud", 110, 0, 860, 640)
-    cf = d.aws("Amazon CloudFront", "cloudfront", NETWORK, 220, 60)
-    s3 = d.aws("Amazon S3<div>page files,</div><div>config.json</div>", "s3", STORAGE, 440, 60)
-    cg = d.aws("Amazon Cognito<div>managed login (code + PKCE)</div>", "cognito", SECURITY, 220, 250)
+    cf = d.aws("Amazon CloudFront<div>the deployment's own site</div><div>(one per option on AWS)</div>", "cloudfront", NETWORK, 220, 60)
+    s3 = d.aws("Amazon S3<div>page files and</div><div>config.json (its own</div><div>back end only)</div>", "s3", STORAGE, 440, 60)
+    cg = d.aws("Amazon Cognito<div>emailed code + PKCE</div>", "cognito", SECURITY, 220, 250)
+    ses = d.aws("Amazon SES<div>emails the code</div>", "simple_email_service", INTEGRATION, 370, 250)
+    d.edge(cg, ses, AUTH, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;")
+    d.note("one-time<div>code email</div>", 285, 238, 80, 30)
     bk = d.aws(
         "MicroVM broker<div>API Gateway HTTP API + AWS Lambda</div><div>access token in; MicroVM id + token out</div>",
         "lambda",
         COMPUTE,
-        560,
+        620,
         250,
     )
     d.group("The back end that config.json names", "#147EBA", 180, 410, 760, 210)
@@ -455,7 +459,7 @@ def web() -> Diagram:
     ]
     d.edge(u, cf, REQUEST, both=True, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
     d.edge(cf, s3, REQUEST)
-    d.edge(u, cg, AUTH, points=[(150, 200), (150, 280)], entry="entryX=0;entryY=0.5;")
+    d.edge(u, cg, AUTH, exit_="exitX=1;exitY=0.8;", points=[(170, 218), (170, 280)], entry="entryX=0;entryY=0.5;")
     d.edge(
         u,
         lap,
@@ -474,7 +478,7 @@ def web() -> Diagram:
         bk,
         REQUEST,
         both=True,
-        points=[(150, 200), (150, 380), (470, 380), (470, 280)],
+        points=[(150, 200), (150, 380), (520, 380), (520, 280)],
         entry="entryX=0;entryY=0.5;",
     )
     # MicroVM calls are same-origin: the page posts to CloudFront /mvm/<id>/..., a CloudFront Function sends them on.
@@ -656,15 +660,18 @@ def aws() -> Diagram:
     """04-aws: ModelSwapBase, ModelSwapLambda, ModelSwapAgentCore and ModelSwapGateway (AWS CDK)."""
     d = Diagram("aws")
     u = d.user("Browser or script", 0, 300)
-    d.region("AWS Cloud (AWS CDK)", 100, 0, 1200, 840)
-    d.group("01-base: ModelSwapBase", "#147EBA", 140, 40, 230, 550)
-    cf = d.aws("Amazon CloudFront<div>+ Amazon S3 (the UI)</div>", "cloudfront", NETWORK, 225, 80)
+    d.region("AWS Cloud (AWS CDK)", 100, 0, 1500, 930)
+    d.group("01-base: ModelSwapBase", "#147EBA", 140, 40, 230, 760)
+    ui_l = d.aws(
+        "CloudFront + S3: Lambda UI<div>config.json: REST API only</div>", "cloudfront", NETWORK, 225, 80
+    )
     cg = d.aws(
-        "Amazon Cognito<div>user pool; issues the access</div><div>tokens the stacks and</div><div>the gateway check</div>",
-        "cognito",
-        SECURITY,
-        225,
-        450,
+        "Amazon Cognito<div>user pool, access tokens</div>", "cognito", SECURITY, 225, 370, label_pos="top"
+    )
+    ses = d.aws("Amazon SES<div>verified sender</div>", "simple_email_service", INTEGRATION, 225, 500)
+    d.note("one-time<div>code email</div>", 150, 445, 90, 34)
+    ui_a = d.aws(
+        "CloudFront + S3: AgentCore UI<div>config.json: Runtime URL only</div>", "cloudfront", NETWORK, 225, 690
     )
     d.group("02-lambda: ModelSwapLambda", "#8C4FFF", 460, 70, 460, 230)
     gw = d.aws(
@@ -674,10 +681,12 @@ def aws() -> Diagram:
         520,
         160,
     )
-    fn = d.aws("AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 750, 160, label_pos="top")
+    fn = d.aws(
+        "AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 750, 160, label_pos="topleft"
+    )
     gwg = d.group("04-gateway: ModelSwapGateway", TOOLS, 460, 330, 460, 220)
-    agw = d.aws("", "bedrock_agentcore", AI, 750, 420)
-    d.note("Amazon Bedrock<div>AgentCore Gateway</div><div>Cognito JWT authorizer</div>", 630, 490, 135, 48)
+    agw = d.aws("", "bedrock_agentcore", AI, 700, 420)
+    d.note("Amazon Bedrock<div>AgentCore Gateway</div><div>Cognito JWT authorizer</div>", 745, 490, 150, 48)
     tool = d.aws("AWS Lambda<div>check_python_syntax</div>", "lambda", COMPUTE, 500, 420)
     d.group("03-agentcore: ModelSwapAgentCore", "#01A88D", 460, 580, 460, 200)
     rt = d.aws(
@@ -700,30 +709,38 @@ def aws() -> Diagram:
         185,
     )
     cw = d.aws("Amazon CloudWatch<div>logs and traces</div>", "cloudwatch_2", MANAGEMENT, 1090, 315)
-    mp = d.group("Model providers", "#FF8000", 1350, 530, 220, 350)
-    d.brand("OpenAI", "openai", 1430, 570, 60)
-    d.brand("Anthropic", "anthropic", 1430, 670, 60)
-    d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1430, 770)
+    mp = d.group("Model providers", "#FF8000", 1340, 560, 220, 340)
+    d.brand("OpenAI", "openai", 1420, 600, 60)
+    d.brand("Anthropic", "anthropic", 1420, 700, 60)
+    d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1420, 790)
     mcp = d.brand(
         "MCP servers (public)<div>AWS Knowledge, DeepWiki, Context7</div>",
         "modelcontextprotocol",
-        1400,
-        425,
+        1100,
+        435,
         50,
     )
-    for target, y, flow in ((cf, 110, REQUEST), (cg, 480, AUTH), (gw, 190, REQUEST), (rt, 660, REQUEST)):
+    for target, y, flow in (
+        (ui_l, 110, REQUEST),
+        (cg, 400, AUTH),
+        (gw, 190, REQUEST),
+        (rt, 660, REQUEST),
+        (ui_a, 720, REQUEST),
+    ):
         d.edge(
             u, target, flow, both=flow is REQUEST, points=[(120, 330), (120, y)], entry="entryX=0;entryY=0.5;"
         )
     d.edge(gw, fn, REQUEST, both=True)
     d.edge(rt, bx, REQUEST, both=True)
+    d.edge(cg, ses, AUTH, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
     # The agents reach every tool through the gateway; Cognito's token is checked there.
+    # Each agent has its own teal edge, entering the gateway from a different side.
     d.edge(fn, agw, TOOLS, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
     d.edge(bx, agw, TOOLS, both=True, exit_="exitX=0.5;exitY=0;", entry="entryX=0.5;entryY=1;")
     d.edge(agw, tool, TOOLS, both=True, exit_="exitX=0;exitY=0.5;", entry="entryX=1;entryY=0.5;")
-    d.edge(agw, mcp, TOOLS, both=True, exit_="exitX=1;exitY=0.5;", entry="entryX=0;entryY=0.5;")
-    d.edge(cg, gwg, AUTH, exit_="exitX=1;exitY=0.5;", entry=f"entryX=0;entryY={(480 - 330) / 220:.4f};")
-    d.note("client<div>credentials</div>", 374, 463, 82, 34)
+    d.edge(agw, mcp, TOOLS, both=True, exit_="exitX=1;exitY=0.6667;", entry="entryX=0;entryY=0.5;")
+    d.edge(cg, gwg, AUTH, exit_="exitX=1;exitY=0.5;", entry=f"entryX=0;entryY={(400 - 330) / 220:.4f};")
+    d.note("client<div>credentials</div>", 374, 383, 82, 34)
     for src, x, sy in ((fn, 950, 190), (bx, 970, 660)):
         for dst, y, flow in ((db, 100, STATE), (sm, 215, KEYS), (cw, 345, LOGS)):
             d.edge(
@@ -735,22 +752,17 @@ def aws() -> Diagram:
                 entry="entryX=0;entryY=0.5;",
                 points=[(x, sy), (x, y)],
             )
+    # Model calls stay inside the AWS frame: the Lambda line climbs over the shared services, the Box line goes straight.
+    entry = f"entryX=0;entryY={(675 - 560) / 340:.4f};"
     d.edge(
         fn,
         mp,
         MODEL,
-        exit_="exitX=1;exitY=0.5;",
-        entry="entryX=1;entryY=0.5;",
-        points=[(930, 190), (930, 20), (1620, 20), (1620, 705)],
+        exit_="exitX=0.5;exitY=0;",
+        entry=entry,
+        points=[(780, 20), (1300, 20), (1300, 675)],
     )
-    d.edge(
-        bx,
-        mp,
-        MODEL,
-        exit_="exitX=0.5;exitY=1;",
-        entry="entryX=1;entryY=0.5;",
-        points=[(780, 905), (1620, 905), (1620, 705)],
-    )
+    d.edge(bx, mp, MODEL, exit_="exitX=1;exitY=0.8;", entry=entry)
     d.legend(100, 960, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3]])
     d.legend(100, 990, [LEGEND[4], LEGEND[5], LEGEND[6]], title=False)
     return d

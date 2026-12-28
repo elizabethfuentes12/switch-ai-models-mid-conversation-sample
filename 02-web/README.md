@@ -2,7 +2,7 @@
 
 This static page lets you change the model between two questions and shows the new model answering from the same conversation. It is a handful of files with no framework, no build step and no third-party script, and it talks only to the contract in [docs/API.md](../docs/API.md), so the same files work against the laptop server and against any backend that implements that contract. This repository tests them with the laptop server, Amazon API Gateway with AWS Lambda, Amazon Bedrock AgentCore Runtime and AWS Lambda MicroVMs.
 
-![Diagram of the web page: the browser loads the page files and config.json from a static host, signs in with Amazon Cognito using code flow with PKCE, and sends POST /invocations with the Cognito access token to API Gateway or AgentCore Runtime. On the Lambda MicroVMs deployment it gets a MicroVM token from the broker and sends the call through CloudFront /mvm/* to its MicroVM.](images/architecture.png)
+![The 02-web page served by the deployment's own site: FastAPI on a laptop, or CloudFront and S3 on AWS, one site per option, with a /mvm/* route for MicroVMs. Sign-in goes through Cognito with a one-time code emailed by Amazon SES; the page then calls the back end named in config.json](images/architecture.png)
 
 ## What do I need before I start?
 

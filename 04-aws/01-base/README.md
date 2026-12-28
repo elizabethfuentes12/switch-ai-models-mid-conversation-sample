@@ -2,7 +2,7 @@
 
 `ModelSwapBase` creates what both agent stacks share, with the AWS CDK (Cloud Development Kit): an Amazon Cognito user pool with email one-time code sign-in (email sent through Amazon SES), two web UI sites (one for Lambda, one for AgentCore; each a private Amazon S3 bucket behind Amazon CloudFront), and two AWS Secrets Manager secrets (provider keys, test user). It has no agent code.
 
-![The four stacks of the AWS track (this README covers the base stack): a user signs in with the Cognito user pool and its two app clients, loads a UI from CloudFront backed by a private S3 bucket, and the gateway, Lambda and AgentCore stacks import the user pool, client ids and provider-keys secret](../images/architecture.png)
+![AWS architecture of four CDK stacks. The base stack holds two CloudFront and S3 UI sites, one for Lambda and one for AgentCore, each with a config.json that names only its own API, and Cognito, which emails a one-time code through Amazon SES. The browser calls API Gateway with Lambda, or AgentCore Runtime with Strands Box. Both agents get their tools from the AgentCore Gateway](../images/architecture.png)
 
 ## What does this stack create?
 

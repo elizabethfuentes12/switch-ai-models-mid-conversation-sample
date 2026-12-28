@@ -2,7 +2,7 @@
 
 This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gateway REST API. The Cognito authorizer validates the token, Lambda answers one JSON document per turn, and Amazon DynamoDB holds the history, so a cold start keeps the context.
 
-![The four stacks of the AWS track (this README covers the Lambda stack): the browser calls an API Gateway REST API with a Cognito authorizer, which invokes the Lambda function running handler.py and the agent; the function reads provider keys from Secrets Manager, stores sessions and memory in DynamoDB, calls OpenAI, Anthropic and Amazon Bedrock models and sends traces to CloudWatch](../images/architecture.png)
+![AWS architecture of four CDK stacks. The base stack holds two CloudFront and S3 UI sites, one for Lambda and one for AgentCore, each with a config.json that names only its own API, and Cognito, which emails a one-time code through Amazon SES. The browser calls API Gateway with Lambda, or AgentCore Runtime with Strands Box. Both agents get their tools from the AgentCore Gateway](../images/architecture.png)
 
 ## What does this stack create?
 
