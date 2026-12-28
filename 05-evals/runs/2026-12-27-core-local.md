@@ -1,5 +1,7 @@
 # Core, local real verification (2026-12-27)
 
+Code state: run before the `model_spec` fix of the same day. The memory and Ollama failure modes were not re-run on the current core.
+
 Scope: `01-agent/model_swap` in process and the FastAPI adapter, with real OpenAI, Anthropic, Bedrock
 (`AWS_PROFILE` set in the shell, `BEDROCK_ENABLED=true`, us-east-1) and Ollama `qwen3:4b`. Pack `coding`. No code
 in `model_swap` was changed. Offline suite before and after: `pytest -q` 65 passed; with the new

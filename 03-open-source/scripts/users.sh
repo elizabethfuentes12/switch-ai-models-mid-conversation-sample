@@ -7,6 +7,8 @@
 #                                 Prints the token on stdout for AGENT_TOKEN; never paste it anywhere.
 #   users.sh delete <email>
 #
+# Environment: AWS_PROFILE, AWS_REGION (default us-east-1), NAME (resource prefix, default model-swap-mvm; must match
+# the OpenTofu variable "name").
 # test-token signs in with AdminInitiateAuth on the "ops" client, which needs IAM credentials of the account.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,7 +32,6 @@ case "${1:-}" in
     aws secretsmanager describe-secret --secret-id "$SID" >/dev/null 2>&1 ||
       aws secretsmanager create-secret --name "$SID" --secret-string '{}' >/dev/null
     BLOB="$(aws secretsmanager get-secret-value --secret-id "$SID" --query SecretString --output text)"
-    # An entry is the password, or {password, totp} from a run that had MFA on.
     PW="$(jq -r --arg u "$EMAIL" '.[$u] | if type == "object" then .password else . end // empty' <<<"$BLOB")"
     if [ -z "$PW" ]; then
       PW="$(python3 -c 'import secrets,string; a=string.ascii_letters+string.digits; print(secrets.choice("ABCDEFGH")+secrets.choice("abcdefgh")+secrets.choice("23456789")+"#"+"".join(secrets.choice(a) for _ in range(36)))')"
@@ -46,5 +47,5 @@ case "${1:-}" in
     aws cognito-idp admin-initiate-auth --user-pool-id "$POOL" --client-id "$(out ops_client_id)" \
       --auth-flow ADMIN_USER_PASSWORD_AUTH --auth-parameters "file://$TMP" \
       --query AuthenticationResult.AccessToken --output text ;;
-  *) sed -n '2,11p' "$0"; exit 1 ;;
+  *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

@@ -1,9 +1,9 @@
 """Record the README demo GIFs of the web UI against a running server, with real models.
 
-    pip install playwright==1.66.1 && playwright install chromium   # or channel="chrome"
+    uv pip install playwright==1.66.1   # uses the installed Google Chrome (channel="chrome")
     python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
 
-One GIF per mode. Each starts with a conversation already running (one turn, not shown), then shows
+One GIF per mode, plus `--modes tour`: the three modes one after another and what each one gives the model. Each starts with a conversation already running (one turn, not shown), then shows
 two turns on two other models: the switch divider, the answer from the shared context, and the
 per-model token and cost totals. Waiting for a model is sped up so each GIF stays short; typing and
 the finished answer play at normal speed. GIFs follow the usual README guidance: one window, about
@@ -37,7 +37,8 @@ SCENES = {
             f"I'm Eli, building an invoice-stats API in Python. Is this helper OK?\n```python\n{BROKEN}```",
         ),
         ("anthropic/claude-haiku-5-5", "Fix it so an empty invoice list returns 0.0, and add a pytest test."),
-        ("ollama/qwen3:4b", "Remind me in one line what was wrong with my first version."),
+        # Open weights through Amazon Bedrock: recordings never start a local Ollama.
+        ("bedrock/openai.gpt-oss-120b-1:0", "Remind me in one line what was wrong with my first version."),
     ],
     "builder": [
         (
@@ -113,6 +114,28 @@ async def record(url: str, mode: str, workdir: Path) -> tuple[Path, list[tuple[f
     return video, segments
 
 
+async def record_tour(url: str, workdir: Path) -> tuple[Path, list[tuple[float, float, float]]]:
+    """The three modes one after another: what the side panel lists as the model's tools and skills."""
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel="chrome")
+        context = await browser.new_context(
+            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        )
+        page = await context.new_page()
+        t0 = time.monotonic()
+        await page.goto(url)
+        await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
+        for mode in ("toolbox", "builder", "sdk"):
+            await page.select_option("#mode", mode)
+            await page.wait_for_function("() => document.querySelectorAll('#tools li').length > 0", timeout=60_000)
+            await page.wait_for_timeout(3500)
+        end = time.monotonic() - t0
+        await context.close()
+        video = Path(await page.video.path())
+        await browser.close()
+    return video, [(0.0, end, 1.0)]
+
+
 def to_gif(video: Path, segments: list[tuple[float, float, float]], out: Path) -> None:
     n = len(segments)
     split = f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n))  # one input copy per segment
@@ -150,7 +173,10 @@ async def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for mode in args.modes.split(","):
         with tempfile.TemporaryDirectory() as work:
-            video, segments = await record(args.url, mode, Path(work))
+            if mode == "tour":  # --modes tour: the side panel in each mode, no model call
+                video, segments = await record_tour(args.url, Path(work))
+            else:
+                video, segments = await record(args.url, mode, Path(work))
             gif = out_dir / f"demo-{mode}.gif"
             to_gif(video, segments, gif)
         print(f"{gif}: {gif.stat().st_size / 1e6:.1f} MB")

@@ -127,7 +127,8 @@ async function* sseEvents(body) {
 }
 
 /* Lambda MicroVMs target (config "broker"): the broker, behind the same Cognito sign-in, returns this
-   user's own MicroVM endpoint and a MicroVM auth token (30 minutes, app port only). The token is kept in
+   user's own MicroVM endpoint and a MicroVM auth token (30 minutes, app port only). The page reaches that
+   MicroVM through its own CloudFront origin at broker.proxyPath (03-open-source/04-opentofu-microvm/web.tf). The token is kept in
    memory only and fetched again a minute before it expires, or when the MicroVM answers 403 or is gone. */
 const microvm = {
   session: null,
@@ -141,7 +142,10 @@ const microvm = {
       const res = await fetch(app.cfg.broker.url, { method: "POST", headers: { Authorization: "Bearer " + token } });
       if (res.ok) {
         const s = await res.json();
-        this.session = { endpoint: s.endpoint.replace(/\/+$/, ""), token: s.token, expires: Date.now() + s.expires_in * 1000 };
+        // The call goes to this page's own origin, <proxyPath>/<microvm-id>, and CloudFront sends it on to the
+        // MicroVM. A direct cross-origin call needs a CORS preflight, which the MicroVM endpoint rejects (no token).
+        const id = new URL(s.endpoint).hostname.split(".")[0];
+        this.session = { endpoint: app.cfg.broker.proxyPath + "/" + id, token: s.token, expires: Date.now() + s.expires_in * 1000 };
         return this.session;
       }
       if (res.status === 401 || res.status === 403) {

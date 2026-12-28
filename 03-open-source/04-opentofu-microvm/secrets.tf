@@ -1,4 +1,4 @@
-# The provider keys. The value is written by scripts/deploy.sh through stdin, never by OpenTofu, so it is
+# The provider keys. The value is written by scripts/deploy-microvm.sh through stdin, never by OpenTofu, so it is
 # not in the code, the plan or the state.
 
 # AWS-managed key; a customer-managed key adds cost for no gain here

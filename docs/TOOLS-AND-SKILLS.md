@@ -32,7 +32,7 @@ was not run says so.
 
 ## How do the three modes differ?
 
-Read from `01-agent/model_swap/agent.py`. `python 01-agent/tests/show_agent.py` prints the tool names, input
+Read from `01-agent/model_swap/agent.py`. `uv run python 01-agent/tests/show_agent.py` prints the tool names, input
 schema keys and system prompt size of each mode offline.
 
 | | Toolbox | Builder | SDK Agent |
@@ -120,7 +120,7 @@ and two skills, `trip-itinerary` and `budget-check`.
 ## How does a pack get to each runtime?
 
 The pack is not inside the wheel (`model_swap/*.py` and `models.json` only). Every artifact copies the
-folder and sets `AGENT_PACK_DIR`. (The ECS Fargate image of the earlier open-source track did the same; that track was removed on 2026-12-27.)
+folder and sets `AGENT_PACK_DIR`.
 
 | Where | How the pack gets there | Status |
 |---|---|---|

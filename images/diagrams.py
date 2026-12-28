@@ -324,7 +324,13 @@ def web() -> Diagram:
     backs = [
         d.aws("Amazon API Gateway<div>+ AWS Lambda</div>", "api_gateway", INTEGRATION, 260, 470),
         d.aws("Amazon Bedrock<div>AgentCore Runtime</div>", "bedrock_agentcore", AI, 500, 470),
-        d.aws("AWS Lambda MicroVMs<div>endpoint + token from the broker</div>", "lambda", COMPUTE, 740, 470),
+        d.aws(
+            "AWS Lambda MicroVMs<div>via CloudFront /mvm/*, token from the broker</div>",
+            "lambda",
+            COMPUTE,
+            740,
+            470,
+        ),
     ]
     d.edge(u, cf, REQUEST, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
     d.edge(cf, s3, REQUEST)
@@ -341,7 +347,13 @@ def open_source() -> Diagram:
     u = d.user("You", 0, 400)
     d.region("AWS Cloud", 110, 0, 860, 860)
     d.brand("Deployed with<div>OpenTofu</div>", "opentofu", 860, 40, 50)
-    cf = d.aws("Amazon CloudFront + Amazon S3<div>the page</div>", "cloudfront", NETWORK, 260, 60)
+    cf = d.aws(
+        "Amazon CloudFront + Amazon S3<div>the page; /mvm/* goes to your MicroVM</div>",
+        "cloudfront",
+        NETWORK,
+        260,
+        60,
+    )
     gw = d.aws("Amazon API Gateway<div>HTTP API, JWT authorizer</div>", "api_gateway", INTEGRATION, 260, 220)
     bk = d.aws("AWS Lambda<div>broker</div>", "lambda", COMPUTE, 460, 220)
     db = d.aws("Amazon DynamoDB<div>user to MicroVM</div>", "dynamodb", DATABASE, 700, 220)
@@ -362,7 +374,8 @@ def open_source() -> Diagram:
     ses = d.aws("Amazon SES<div>sends the code</div>", "simple_email_service", INTEGRATION, 500, 760)
     oa = d.brand("OpenAI", "openai", 1020, 355, 60)
     an = d.brand("Anthropic", "anthropic", 1020, 515, 60)
-    for target, y in ((cf, 90), (gw, 250), (fa, 450), (cg, 790)):
+    br = d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 880, 620)
+    for target, y in ((cf, 90), (gw, 250), (cg, 790)):
         d.edge(
             u,
             target,
@@ -380,7 +393,17 @@ def open_source() -> Diagram:
         entry=f"entryX={(600 - 230) / 620:.4f};entryY=0;",
         points=[(600, 271)],
     )
-    d.note("RunMicrovm, then an auth token for you", 360, 328, 230)
+    d.note("RunMicrovm, then an auth token for you", 610, 328, 230)
+    # Same origin as the page: a CloudFront Function sends /mvm/<id>/... to that MicroVM, so no CORS preflight.
+    d.edge(
+        cf,
+        fa,
+        REQUEST,
+        exit_="exitX=0;exitY=0.85;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(178, 111), (178, 395), (310, 395)],
+    )
+    d.note("/mvm/&lt;id&gt;/invocations + MicroVM token", 220, 336, 240)
     d.edge(fa, ag, REQUEST)
     d.edge(ag, ol, MODEL)
     d.edge(ag, oa, MODEL, exit_="exitX=0.5;exitY=0;", entry="entryX=0;entryY=0.5;", points=[(510, 385)])
@@ -399,6 +422,14 @@ def open_source() -> Diagram:
         exit_="exitX=0;exitY=0.5;",
         entry="entryX=0;entryY=0.5;",
         points=[(255, 450), (255, 650)],
+    )
+    d.edge(
+        ag,
+        br,
+        MODEL,
+        exit_="exitX=1;exitY=0.7;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(580, 462), (580, 650)],
     )
     d.edge(cg, ses, AUTH)
     d.legend(110, 890, LEGEND)

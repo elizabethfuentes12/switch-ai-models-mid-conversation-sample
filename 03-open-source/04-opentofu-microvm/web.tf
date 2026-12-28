@@ -1,5 +1,12 @@
 # The page: 02-web in a private bucket, served only through CloudFront (origin access control).
 # config.json is written here: where the broker is and how to sign in. Nothing in it is secret.
+#
+# The agent calls go through the same distribution: /mvm/<microvm-id>/<path> is sent to
+# https://<microvm-id>.lambda-microvm.<region>.on.aws/<path> by a CloudFront Function (updateRequestOrigin).
+# Same origin means the browser sends no CORS preflight. A preflight cannot carry X-aws-proxy-auth, and the
+# MicroVM endpoint rejects it ("preflight requests would reach the origin and be rejected without an access
+# token", AWS Compute blog, custom domains for Lambda MicroVMs). The function only reaches MicroVM endpoints
+# of this region; each one still checks its own X-aws-proxy-auth token.
 
 resource "aws_cloudfront_origin_access_control" "web" {
   name                              = "${var.name}-web"
@@ -10,6 +17,33 @@ resource "aws_cloudfront_origin_access_control" "web" {
 
 data "aws_cloudfront_cache_policy" "optimized" {
   name = "Managed-CachingOptimized"
+}
+
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+# Every viewer header (X-aws-proxy-auth, Content-Type, Accept) reaches the MicroVM; Host is set from the origin.
+data "aws_cloudfront_origin_request_policy" "all_but_host" {
+  name = "Managed-AllViewerExceptHostHeader"
+}
+
+resource "aws_cloudfront_function" "microvm" {
+  name    = "${var.name}-microvm"
+  runtime = "cloudfront-js-2.0"
+  comment = "Route /mvm/<id>/<path> to that MicroVM endpoint"
+  publish = true
+  code    = <<-JS
+    import cf from 'cloudfront';
+    function handler(event) {
+      var request = event.request;
+      var m = request.uri.match(/^\/mvm\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/.*)$/);
+      if (!m) return { statusCode: 404, statusDescription: 'Not Found' };
+      cf.updateRequestOrigin({ domainName: m[1] + '.lambda-microvm.${var.region}.on.aws' });
+      request.uri = m[2];
+      return request;
+    }
+  JS
 }
 
 resource "aws_cloudfront_response_headers_policy" "web" {
@@ -42,7 +76,7 @@ resource "aws_cloudfront_distribution" "web" {
   # checkov:skip=CKV_AWS_86: no access-log bucket in this sample
   # checkov:skip=CKV_AWS_174: the default certificate cannot set a TLS floor
   # checkov:skip=CKV2_AWS_42: a custom certificate needs a domain name
-  # checkov:skip=CKV_AWS_310: single origin
+  # checkov:skip=CKV_AWS_310: no origin group; the MicroVM origin is per user
   # checkov:skip=CKV_AWS_374: no geo restriction
   enabled             = true
   is_ipv6_enabled     = true
@@ -54,6 +88,35 @@ resource "aws_cloudfront_distribution" "web" {
     origin_id                = "web"
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
+
+  # Placeholder host: the function replaces it with the caller's MicroVM endpoint on every request.
+  origin {
+    origin_id   = "microvm"
+    domain_name = "lambda-microvm.${var.region}.on.aws"
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+      # Seconds between response packets; the agent sends an SSE ping every 15 s during a long turn.
+      origin_read_timeout = 60
+    }
+  }
+
+  ordered_cache_behavior {
+    path_pattern             = "/mvm/*"
+    target_origin_id         = "microvm"
+    viewer_protocol_policy   = "https-only"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    compress                 = false
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.microvm.arn
+    }
   }
 
   default_cache_behavior {
@@ -127,7 +190,8 @@ resource "aws_s3_object" "config" {
   cache_control = "no-store"
   content = jsonencode({
     invocationsPath = "/invocations"
-    broker          = { url = "${aws_apigatewayv2_stage.default.invoke_url}session" }
+    # proxyPath: the page calls <proxyPath>/<microvm-id>/invocations on this same origin (see the top of the file).
+    broker = { url = "${aws_apigatewayv2_stage.default.invoke_url}session", proxyPath = "/mvm" }
     auth = {
       enabled        = true
       issuer         = "https://${aws_cognito_user_pool.this.endpoint}"

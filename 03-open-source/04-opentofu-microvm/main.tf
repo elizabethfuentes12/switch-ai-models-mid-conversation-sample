@@ -3,7 +3,8 @@
 #   browser --(Cognito sign-in, code + PKCE)--> Cognito managed login
 #   browser --POST /session, Bearer access token--> API Gateway HTTP API (JWT authorizer) --> broker Lambda
 #   broker  --run / get MicroVM, auth token (port 8080, 30 min)--> Lambda MicroVMs
-#   browser --POST /invocations, X-aws-proxy-auth--> https://<microvm-endpoint> (FastAPI on 8080, SSE)
+#   browser --POST /mvm/<id>/invocations, X-aws-proxy-auth--> CloudFront (same origin as the page)
+#           --CloudFront Function--> https://<id>.lambda-microvm.<region>.on.aws (FastAPI on 8080, SSE)
 #   page    <-- CloudFront + private S3 (02-web)
 #
 # Docs: Lambda MicroVMs developer guide (getting started, images, launching, security, best practices).

@@ -42,22 +42,22 @@ Gate: gitleaks clean.
   [05-evals/runs/2026-12-27-core-local.md](05-evals/runs/2026-12-27-core-local.md).
 
 The phases below start after phase 1 and run in parallel where the "needs" line allows. Every
-gate is `live_swap.py --url <deployment>` green with the four providers in the three modes, an
-unauthenticated call rejected, and no key in events, logs or traces. Real models only.
+gate is `live_swap.py --url <deployment>` green in the three modes, an unauthenticated call rejected, and no key in
+events, logs or traces. Real models only. Lambda and AgentCore used three providers (OpenAI, Anthropic, Bedrock; no
+Ollama). The MicroVM gate is the scripted switch OpenAI, Anthropic, Ollama in three modes.
 
-### 2. Open-source track (`03-open-source/`), open-source application stack on AWS Lambda MicroVMs (Fargate version done 2026-12-24 and removed 2026-12-27; MicroVMs verified 2026-12-27, email sign-in not applied yet)
+### 2. Open-source track (`03-open-source/`), open-source application stack on AWS Lambda MicroVMs (MicroVMs and email-code sign-in verified 2026-12-27 and 2026-12-28)
 - `server/`: FastAPI adapter over `model_swap.api` (SSE), serves `02-web/`. The only place
-  FastAPI is used (`pip install ".[server]"`).
+  FastAPI is used (`uv sync --extra server`).
 - Model servers and tools: Ollama for open weights; MCP (AAIF) for tools where a pack tool is
-  served over MCP; AGENTS.md (AAIF) for repo guidance. OpenTelemetry to Jaeger.
+  served over MCP; AGENTS.md (AAIF) for repo guidance. OpenTelemetry traces (Jaeger on the laptop only; the MicroVM track has none).
 - `04-opentofu-microvm/`, `broker/`, `microvm/`: infrastructure as OpenTofu only. One AWS Lambda MicroVM per user
   (FastAPI, the agent and Ollama `qwen3:4b` inside), started by a broker Lambda behind an API Gateway HTTP API with a
   Cognito JWT authorizer. Sign-in: Cognito, admin-created users, a code sent by email through Amazon SES, no MFA.
-  The email code is configured in code and **not applied yet**: it waits for the SES sender address to be verified.
-  The first host of this phase, ECS on AWS Fargate (shared password, about 8.3 USD per day, no per-user isolation,
-  no Strands Box), was tested on 2026-12-24 and removed on 2026-12-27; its runs stay in `05-evals/runs/` as history.
-- Gate (2026-12-27): broker and MicroVM denial checks green; OpenAI, then Anthropic, then Ollama inside one MicroVM keeps
-  the context ([evidence](05-evals/runs/2026-12-27-all-tracks.md)). Not met yet: sign-in with the email code.
+  The email code was applied and checked on 2026-12-28 after the SES sender was verified.
+- Gate: broker and MicroVM denial checks green; OpenAI, then Anthropic, then Ollama inside one MicroVM keeps the
+  context in toolbox, builder and sdk ([2026-12-27](05-evals/runs/2026-12-27-all-tracks.md),
+  [2026-12-28](05-evals/runs/2026-12-28-microvm-signin-modes.md)). Not met: a browser sign-in with a received code.
 - Needs: phase 1.
 
 ### 3. Web UI (`02-web/`) (verified locally only; frog and palette from strandsagents.com)
@@ -66,8 +66,7 @@ unauthenticated call rejected, and no key in events, logs or traces. Real models
   or mode switch). Chat, model selector, switch divider with kept-message count, per-message
   tokens/latency/cost (hidden for `local`), per-model totals, tools and skills panel, mode selector.
 - Gate: tested in a real browser against every deployment. **Met locally only** against a stub identity
-  provider ([02-web/README.md](02-web/README.md)); not yet run against Cognito on the current AWS code or against
-  the MicroVM sign-in.
+  provider ([02-web/README.md](02-web/README.md)); not yet run in a browser against Cognito on the current AWS code or the MicroVM email-code sign-in.
 - Needs: the contract (phase 1).
 
 ### 4. AWS track, base and version A (`04-aws/01-base`, `02-lambda`), AWS CDK only (deployed and gated 2026-12-24; redeployed and gated 2026-12-27)
@@ -88,7 +87,7 @@ unauthenticated call rejected, and no key in events, logs or traces. Real models
 
 ### 6. Evals (`05-evals/`)
 `05-evals/runs/` holds the evidence of real runs, indexed in [05-evals/README.md](05-evals/README.md); the evals
-themselves are not written. Reviewed with the owner after phases 2 to 5.
+themselves are not written. Written after phases 2 to 5.
 
 ### 7. Later, out of this delivery
 - AgentCore Gateway (AWS) and agentgateway (open source) for tools added by users.
@@ -107,11 +106,10 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
   sets the user, never the body. Every turn has a turn limit and, on hosts with a deadline, a wall-clock one.
 - Two clean tracks. AWS: AWS CDK only, API Gateway + Lambda and AgentCore Runtime, no FastAPI,
   no Docker. Open source: open-source projects only (Strands, FastAPI, Ollama, MCP, OpenTelemetry,
-  Jaeger), infrastructure in OpenTofu, hosted on AWS Lambda MicroVMs (one per user). ECS Fargate was the first host and
-  was removed: one shared password, a fixed cost of about 8.3 USD per day, no per-user isolation.
+  Jaeger), infrastructure in OpenTofu, hosted on AWS Lambda MicroVMs (one per user).
 - Streaming is SSE where the target supports it (FastAPI, AgentCore). The Lambda version does not stream: the
-  [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) does not and
-  sends streaming workloads to Fargate. It answers one JSON document and cancels a turn at 25 s (the REST integration
+  [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) does not.
+  It answers one JSON document and cancels a turn at 25 s (the REST integration
   times out at 29 s). The streaming experiment of 2026-12-26 was removed.
 - One contract for every target ([docs/API.md](docs/API.md)): `POST /invocations` with an
   `action`, `GET /ping`, because AgentCore Runtime has only those two routes.
@@ -121,7 +119,7 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
 - Default pack: a coding assistant (skills per language and per task, MCP docs servers). Code runs
   in the harness shell only inside Strands Box; elsewhere in the Monty sandbox of
   `programmatic_tool_caller`. Lambda has no documented Box path (docs/ARCHITECTURE.md, Running code).
-- Repository text in English; conversation with the owner in Spanish.
+- Repository text is in English.
 
 ## Open points
 
@@ -130,8 +128,7 @@ Root `README.md`, diagrams, costs and cleanup, FAQ. Gate: links resolve; gitleak
   the token is still required).
 - Phases 4 and 5 were deployed and gated with the coding pack and Strands Box on AgentCore (2026-12-24) and again on
   the current code (2026-12-27).
-- MicroVM sign-in by email code: configured, not applied; waits for SES sender verification. Browser sign-in against
-  the Cognito flows is not verified.
-- Strands Box locally on macOS: not verified. Box cannot run on Fargate (no longer a target) and the MicroVM variant does not use it.
+- MicroVM sign-in by email code: applied and checked by script on 2026-12-28. A browser sign-in with a received code is not verified.
+- Strands Box locally on macOS: not verified. the MicroVM track does not use Box.
 - AgentCore answers CORS preflight with `*` (service behavior, no CDK option); API Gateway `cloud_watch_role=True`
   changes an account-wide setting ([04-aws/README.md](04-aws/README.md)).

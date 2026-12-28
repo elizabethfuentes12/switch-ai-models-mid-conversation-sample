@@ -6,10 +6,6 @@ Switching an AI agent from one model provider to another usually means a new ses
 
 This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. It uses Strands Agents; the same pattern (one conversation history, a model chosen per request) carries over to other agent frameworks.
 
-![One Strands agent in the middle receives requests from four hosts (a laptop with FastAPI, AWS Lambda behind Amazon API Gateway, Amazon Bedrock AgentCore Runtime with Strands Box, and AWS Lambda MicroVMs with Ollama inside) and calls four model providers (OpenAI, Anthropic, Amazon Bedrock and Ollama); the conversation of each user is stored in Amazon DynamoDB, a file or memory](images/architecture.png)
-
-Editable source: [`images/architecture.drawio`](images/architecture.drawio), generated with `python3 images/diagrams.py`.
-
 ## Projects
 
 | Project | What it is | Stack |
@@ -20,34 +16,44 @@ Editable source: [`images/architecture.drawio`](images/architecture.drawio), gen
 | [04-aws](./04-aws/) | AWS track with AWS CDK (Cloud Development Kit): Amazon API Gateway + AWS Lambda, and Amazon Bedrock AgentCore Runtime with Strands Box | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
 | [05-evals](./05-evals/) | Evidence of every real run, dated | ![Evidence](https://img.shields.io/badge/runs-dated-545B64) |
 
+![One agent receives requests from four hosts (laptop, AWS Lambda, Amazon Bedrock AgentCore Runtime, AWS Lambda MicroVMs) and calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, with each user's conversation in storage](images/architecture.png)
+
+Editable source: [`images/architecture.drawio`](images/architecture.drawio), generated with `uv run python images/diagrams.py`.
+
 Design and the reason for each file: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The request contract every deployment serves: [docs/API.md](docs/API.md). What the model receives in each mode and how to add a tool or a skill: [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md).
 
-## What does switching the model look like?
+## What are the three modes?
 
-Each GIF is one real conversation with the coding assistant, recorded against real providers with [`02-web/demo/record_demo.py`](./02-web/demo/record_demo.py). A small project is under way when the clip starts; then two more turns go to two other models, and each one builds on what an earlier model said or did. No prompt names a skill or a tool: the agent picks them from the task. The pink divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model.
+The same agent runs in three modes, so you can compare what the harness adds. Each GIF is one real conversation in the web UI: a project is under way, then two more turns go to two other models, and each answer builds on what an earlier model said or did. The divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model. Waiting for a model is sped up; typing and finished answers play at normal speed.
 
-**Toolbox mode (tools).** GPT-6 Luna checked a Python helper with the `check_python_syntax` tool; Claude Haiku fixes it so an empty list returns 0.0 and adds a pytest test; a local Qwen3 4B on Ollama recalls what was wrong with the first version. Ollama's tokens are hidden because it runs on your hardware, with no per-token price.
+| Mode | What the model gets | Use it to see |
+|---|---|---|
+| Toolbox | The Strands Agents harness with the pack's `@tool` functions and MCP (Model Context Protocol) servers | Tool calls that a later model can read back |
+| Builder | The harness with the pack's skills (`SKILL.md` files) and MCP servers; file and shell tools only inside Strands Box, a sandbox with a policy for files, shell and network | The agent picking a skill for the task |
+| SDK | A bare `strands.Agent` with the same tools and no harness | What the harness adds, with the same models |
 
-![Toolbox mode: OpenAI, then Claude, then Qwen3 on Ollama answer turns of one conversation about a Python helper](./images/demo/demo-toolbox.gif)
+![The side panel of the web UI lists the tools and skills the model sees as the mode changes from toolbox to builder to SDK](./images/demo/demo-tour.gif)
 
-**Builder mode (skills).** Claude Haiku reviewed the helper; GPT-6.2 Sol writes the Lambda handler around it; asked whether a 20-minute batch fits in one invocation, Amazon Nova 2 Lite checks the Lambda limits in the AWS documentation through the AWS Knowledge MCP server.
+**Toolbox.** GPT-6 Luna checks a Python helper with the `check_python_syntax` tool. Claude Haiku fixes it so an empty list returns 0.0 and adds a pytest test. gpt-oss-120b on Amazon Bedrock recalls what was wrong with the first version.
 
-![Builder mode: Claude, then GPT-6.2 Sol, then Amazon Nova checking the AWS documentation, in one conversation](./images/demo/demo-builder.gif)
+![Toolbox mode: GPT-6 Luna, then Claude Haiku, then gpt-oss-120b answer turns of one conversation about a Python helper, with a switch divider before each new model](./images/demo/demo-toolbox.gif)
 
-**SDK agent mode.** The same models and tools without the harness, on a Rust CLI that reads invoices from a CSV file.
+**Builder.** Claude Haiku reviews the helper. GPT-6.2 Sol writes the AWS Lambda handler around it. When asked whether a 20-minute batch fits in one invocation, Amazon Nova 2 Lite checks the Lambda limits in the AWS documentation through the AWS Knowledge MCP server.
 
-![SDK agent mode: Amazon Nova, then GPT-6.2 Sol, then Claude work on one Rust project](./images/demo/demo-sdk.gif)
+![Builder mode: Claude Haiku, then GPT-6.2 Sol, then Amazon Nova 2 Lite checking the AWS documentation, in one conversation](./images/demo/demo-builder.gif)
 
-Waiting for a model is sped up in the clips; typing and finished answers play at normal speed. The clips were recorded on 2026-12-24.
+**SDK.** Amazon Nova 2 Lite starts a Rust CLI that reads invoices from a CSV file, GPT-6.2 Sol adds a test for an empty file, and Claude Haiku picks the CSV crate and adapts the function.
+
+![SDK mode: Amazon Nova 2 Lite, then GPT-6.2 Sol, then Claude Haiku work on one Rust project in one conversation](./images/demo/demo-sdk.gif)
 
 ## How do I run it on my laptop?
 
-Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), an OpenAI and an Anthropic API key. AWS credentials with Amazon Bedrock access and a local [Ollama](https://ollama.com) are optional: models without a credential or host show as unavailable.
+Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), an OpenAI and an Anthropic API key. Amazon Bedrock models need AWS credentials and `BEDROCK_ENABLED=true`; a local [Ollama](https://ollama.com) is optional. Models without a credential or host show as unavailable.
 
 ```bash
 uv sync --extra dev --extra aws --extra server     # uv.lock pins every package
 .venv/bin/pytest                                   # offline tests with a fake model, no network
-printf 'OPENAI_API_KEY=...\nANTHROPIC_API_KEY=...\n' > .env
+printf 'OPENAI_API_KEY=<your-key>\nANTHROPIC_API_KEY=<your-key>\nBEDROCK_ENABLED=true\n' > .env
 uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
 ```
 
@@ -69,13 +75,13 @@ class UserChoice:
         raise ModelUnavailable(f"{name!r} is not available here")
 ```
 
-The key is `model_spec`, not `model`: the SDK's tool executor writes `agent.model` into `invocation_state["model"]` before each tool call. Details in [01-agent](./01-agent/).
+The code passes the model under `model_spec` because the SDK's tool executor overwrites `invocation_state["model"]` with `agent.model` before each tool call. Details in [01-agent](./01-agent/).
 
 ## Which deployment should I pick?
 
 | Deployment | Folder | Sign-in | Streams | Open-weights model | Good for |
 |---|---|---|---|---|---|
-| Laptop (FastAPI) | [03-open-source/server](./03-open-source/server/) | none (local) | yes (SSE) | Ollama on your machine | trying the sample |
+| Laptop (FastAPI) | [03-open-source/server](./03-open-source/server/) | none (local) | yes (server-sent events, SSE) | Ollama on your machine | trying the sample |
 | Amazon API Gateway + AWS Lambda | [04-aws/02-lambda](./04-aws/02-lambda/) | Amazon Cognito, access token | no: one JSON answer, 29 s limit | none | short turns, pay per request |
 | Amazon Bedrock AgentCore Runtime | [04-aws/03-agentcore](./04-aws/03-agentcore/) | Amazon Cognito, JWT authorizer | yes (SSE) | none | long turns, file and shell tools inside Strands Box |
 | AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
@@ -86,20 +92,20 @@ The key is `model_spec`, not `model`: the SDK's tool executor writes `agent.mode
 |---|---|---|
 | AWS Lambda | Amazon API Gateway with a Cognito authorizer; the function has no function URL and only API Gateway may invoke it | conversations stored under the user's Cognito `sub` |
 | AgentCore Runtime | JWT authorizer with the Cognito pool, allowed clients and scope | per-user storage, and each turn runs inside Strands Box with the provider keys outside the box |
-| Lambda MicroVMs | broker behind Amazon API Gateway with a Cognito JWT authorizer; the MicroVM accepts only its owner's 30-minute token for port 8080 | one MicroVM per user |
+| Lambda MicroVMs | broker behind Amazon API Gateway with a Cognito JWT (JSON Web Token) authorizer; the MicroVM accepts only its owner's 30-minute token for port 8080 | one MicroVM per user |
 
-No deployment accepts self sign-up; an administrator creates every user. Provider keys live in AWS Secrets Manager and never reach the browser, the logs or the traces. The last checks of this are in [05-evals/runs/2026-12-27-all-tracks.md](05-evals/runs/2026-12-27-all-tracks.md).
+No deployment accepts self sign-up; an administrator creates every user. Provider keys live in AWS Secrets Manager and never reach the browser, the logs or the traces. The checks are recorded in [05-evals/runs/2026-12-27-all-tracks.md](05-evals/runs/2026-12-27-all-tracks.md).
 
 ## What was verified?
 
-On 2026-12-27, with real models (evidence in [05-evals](./05-evals/)):
+With real models (evidence in [05-evals](./05-evals/)):
 
 - `pytest`: 68 tests pass offline.
 - Laptop, AWS Lambda and AgentCore Runtime: `live_swap.py` keeps the context across OpenAI, Anthropic, Amazon Bedrock Nova 2 Lite and gpt-oss-120b in the three modes.
-- Lambda MicroVMs: seven access checks pass, and OpenAI, then Anthropic, then Ollama inside the MicroVM answer one conversation.
-- Every deployment answers 401 without credentials; 22,495 log events held no credential.
+- AWS Lambda MicroVMs: email-code sign-in, seven access checks, and OpenAI, then Anthropic, then Ollama inside the MicroVM answering one conversation in all three modes.
+- Every deployment answers 401 without credentials, and a scan of the Lambda, AgentCore and MicroVM broker log groups found no credential ([2026-12-27 run](05-evals/runs/2026-12-27-all-tracks.md)).
 
-Not verified yet: browser sign-in with the current UI, and Strands Box on macOS.
+Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, and Strands Box on macOS.
 
 ## Troubleshooting
 
@@ -112,13 +118,21 @@ Not verified yet: browser sign-in with the current UI, and Strands Box on macOS.
 
 ## FAQ
 
-**Does the second model really see the first model's messages?** Yes. The history lives on the agent, and the offline tests check that the next model receives the earlier turns (`01-agent/tests/test_runner.py`).
+### Does the second model see the first model's messages?
 
-**Can I add another provider?** The registry builds four providers that were tested for real. A new one needs a builder in `01-agent/model_swap/registry.py`, an entry in `models.json` and a real `live_swap.py` run.
+Yes. The history lives on the agent, and the offline tests check that the next model receives the earlier turns (`01-agent/tests/test_runner.py`).
 
-**Why is Amazon Bedrock gpt-oss-120b labeled "managed"?** It has open weights, but Amazon Bedrock runs it. "Open source model" in this sample means open weights on infrastructure you control, such as Ollama.
+### Can I add another provider?
 
-**Can I change the agent's tools or skills without code?** Yes. Add a `.py` file with `@tool` functions, a folder with a `SKILL.md`, or a server in `mcp.json` to the pack ([docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md)).
+The registry builds four providers, each tested against its live endpoint. A new one needs a builder in `01-agent/model_swap/registry.py`, an entry in `models.json` and a real `live_swap.py` run.
+
+### Why is Amazon Bedrock gpt-oss-120b labeled "managed"?
+
+It has open weights, but Amazon Bedrock runs it. "Open source model" in this sample means open weights on infrastructure you control, such as Ollama.
+
+### Can I change the agent's tools or skills without code?
+
+Yes. Add a `.py` file with `@tool` functions, a folder with a `SKILL.md`, or a server in `mcp.json` to the pack ([docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md)).
 
 ## References
 

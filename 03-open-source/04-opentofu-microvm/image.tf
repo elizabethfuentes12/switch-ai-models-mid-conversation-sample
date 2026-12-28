@@ -39,7 +39,6 @@ resource "aws_cloudformation_stack" "image" {
           Logging                  = { CloudWatch = { LogGroup = aws_cloudwatch_log_group.microvms.name } }
           EnvironmentVariables = [
             { Key = "PROVIDER_KEYS_SECRET", Value = aws_secretsmanager_secret.provider_keys.arn },
-            { Key = "CORS_ORIGIN", Value = local.web_url },
             { Key = "AWS_DEFAULT_REGION", Value = var.region },
           ]
           Hooks = {

@@ -23,7 +23,7 @@ variable "broker_zip" {
 variable "image_tag" {
   type        = string
   default     = "dev"
-  description = "Hash of the image inputs (scripts/deploy.sh). A new value uploads a new zip and builds a new image version."
+  description = "Hash of the image inputs (scripts/deploy-microvm.sh). A new value uploads a new zip and builds a new image version."
 }
 
 variable "memory_mib" {
@@ -62,7 +62,7 @@ variable "extra_callback_urls" {
 variable "publish_web" {
   type        = bool
   default     = true
-  description = "Upload the page. scripts/deploy.sh applies with false first and checks the denials before publishing."
+  description = "Upload the page. scripts/deploy-microvm.sh applies with false first and checks the denials before publishing."
 }
 
 # The address Cognito sends sign-in codes from (an Amazon SES identity; SES mails it a verification link).

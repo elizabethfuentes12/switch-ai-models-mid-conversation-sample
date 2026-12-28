@@ -81,7 +81,7 @@ resource "aws_cognito_user_pool_client" "web" {
 }
 
 # Tests only: AdminInitiateAuth needs IAM credentials of this account, so this client cannot be used from
-# the internet. live checks sign in test users with it (scripts/users.sh token).
+# the internet. live checks sign in test users with it (scripts/users.sh test-token).
 resource "aws_cognito_user_pool_client" "ops" {
   name                          = "${var.name}-ops"
   user_pool_id                  = aws_cognito_user_pool.this.id

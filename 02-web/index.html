@@ -8,7 +8,7 @@
      (API Gateway, AgentCore, Cognito issuer, Cognito hosted domain, MicroVM endpoint). A meta CSP cannot
      carry frame-ancestors or report-uri (MDN); a server can add a tighter header with the exact
      origins, and the browser enforces both policies. See README, "Content-Security-Policy". -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.on.aws; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Same conversation, different model</title>
 <link rel="icon" href="data:,">

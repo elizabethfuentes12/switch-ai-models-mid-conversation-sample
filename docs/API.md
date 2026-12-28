@@ -25,7 +25,7 @@ events.
 A client reads the `Content-Type` and handles both.
 
 Lambda does not stream because the [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
-does not, and its note at the top sends streaming workloads to Fargate. A buffered REST integration
+does not. A buffered REST integration
 times out at 29 s ([API Gateway quotas](https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)),
 so the Lambda stack cancels a turn at 25 s (`TURN_DEADLINE_SECONDS`): the answer is still
 `200` with the events so far and a `result` whose `stop_reason` is `cancelled`, not a 504.
