@@ -2,7 +2,7 @@
 
     AWS_PROFILE=<profile> .venv/bin/python scripts/check-logs.py [--since-minutes N] <log-group> [...]
 
-Looks for: the provider keys stored in Secrets Manager, any other key shape (sk-..., AKIA/ASIA...),
+Looks for: the provider keys stored in Secrets Manager, the gateway's Cognito client secret (when ModelSwapGateway is deployed), any other key shape (sk-..., AKIA/ASIA...),
 a Cognito JWT (eyJ...) and the Authorization header text. Exits 1 on any hit.
 """
 
@@ -21,6 +21,15 @@ keys = json.loads(
     )["SecretString"]
 )
 literal = [v for v in keys.values() if len(v) >= 8]
+try:
+    gateway = json.loads(
+        boto3.client("secretsmanager", region_name=REGION).get_secret_value(
+            SecretId=outputs("ModelSwapGateway")["ClientSecretArn"]
+        )["SecretString"]
+    )
+    literal.append(gateway["client_secret"])
+except Exception as error:  # noqa: BLE001 - the gateway stack is optional here
+    print(f"gateway client secret not checked ({type(error).__name__})")
 shapes = {
     "key shape": re.compile(r"sk-[A-Za-z0-9_\-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}"),
     "jwt": re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\."),

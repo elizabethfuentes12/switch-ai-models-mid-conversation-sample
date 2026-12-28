@@ -4,8 +4,7 @@ It runs in the server process, so it only parses text and never executes it. Run
 job of the harness ``shell`` tool, which the agent gets only inside a sandbox (docs/ARCHITECTURE.md).
 """
 
-import ast
-
+from _syntax import check_syntax  # a private helper of this folder (files starting with "_" are not tools)
 from strands import tool
 
 
@@ -16,8 +15,4 @@ def check_python_syntax(code: str) -> dict:
     Args:
         code: Python source code.
     """
-    try:
-        ast.parse(code)
-    except SyntaxError as error:
-        return {"valid": False, "line": error.lineno, "column": error.offset, "message": error.msg}
-    return {"valid": True}
+    return check_syntax(code)

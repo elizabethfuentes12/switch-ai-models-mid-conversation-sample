@@ -1,20 +1,21 @@
 # Strands Agent on AWS: Deploy to Lambda or AgentCore with CDK
 
-Three AWS CDK (Cloud Development Kit) apps deploy the agent to AWS Lambda behind Amazon API Gateway, or to Amazon Bedrock AgentCore Runtime. The conversation and a per-user memory live in Amazon DynamoDB, so a cold start or a new AgentCore session keeps the context.
+Four AWS CDK (Cloud Development Kit) apps deploy the agent to AWS Lambda behind Amazon API Gateway, or to Amazon Bedrock AgentCore Runtime. The conversation and a per-user memory live in Amazon DynamoDB, so a cold start or a new AgentCore session keeps the context. Every tool and MCP server reaches the agent through one Amazon Bedrock AgentCore Gateway.
 
 ![All three stacks of the AWS track (each stack README covers its own part): a browser or script signs in with Amazon Cognito, loads the UI from CloudFront and S3, and calls either API Gateway with a Lambda function or the AgentCore Runtime; both store the conversation in DynamoDB, read provider keys from Secrets Manager, call OpenAI, Anthropic and Amazon Bedrock models, and send logs and traces to CloudWatch](images/architecture.png)
 
-## What are the three CDK apps?
+## What are the four CDK apps?
 
 | Stack | Folder | What it creates | Services |
 |-------|--------|-----------------|----------|
 | `ModelSwapBase` | [`01-base`](./01-base/) | Amazon Cognito user pool and two app clients, private Amazon S3 bucket behind Amazon CloudFront for the UI, two AWS Secrets Manager secrets (provider keys, test user) | ![CDK](https://img.shields.io/badge/AWS-CDK-232F3E?logo=amazonaws&logoColor=white) ![Cognito](https://img.shields.io/badge/Amazon-Cognito-DD344C) ![CloudFront](https://img.shields.io/badge/Amazon-CloudFront-8C4FFF) |
+| `ModelSwapGateway` | [`04-gateway`](./04-gateway/) | AgentCore Gateway with three MCP-server targets (AWS Knowledge, DeepWiki, Context7) and one Lambda target (`check_python_syntax`), a Cognito resource server and machine client on the `01-base` pool, its secret | ![AgentCore](https://img.shields.io/badge/Amazon-Bedrock%20AgentCore%20Gateway-01A88D) ![Lambda](https://img.shields.io/badge/AWS-Lambda-ED7100?logo=awslambda&logoColor=white) |
 | `ModelSwapLambda` | [`02-lambda`](./02-lambda/) | REST API with a Cognito authorizer, one buffered Lambda function (Python 3.13, arm64, zip), DynamoDB table for sessions and memory, OpenTelemetry traces through the ADOT layer | ![Lambda](https://img.shields.io/badge/AWS-Lambda-ED7100?logo=awslambda&logoColor=white) ![API Gateway](https://img.shields.io/badge/Amazon-API%20Gateway-E7157B) ![DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-C925D1) |
 | `ModelSwapAgentCore` | [`03-agentcore`](./03-agentcore/) | AgentCore Runtime (direct code deployment) with its own execution role and a JWT authorizer on the same Cognito pool, DynamoDB table, every turn inside Strands Box | ![AgentCore](https://img.shields.io/badge/Amazon-Bedrock%20AgentCore-01A88D) ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white) |
 
-- The agent is the one in [`../01-agent`](../01-agent) with the default `coding` pack (the folder of instructions, tools, skills and Model Context Protocol (MCP) servers the agent loads).
+- The agent is the one in [`../01-agent`](../01-agent) with the default `coding` pack (the folder of instructions, tools, skills and Model Context Protocol (MCP) servers the agent loads). On AWS it loads the pack's instructions and skills; its tools and MCP servers come from the gateway ([How does the gateway work?](#how-does-the-gateway-work)). The folder number is not the deploy order.
 - Region: `us-east-1`. Profile: `AWS_PROFILE`.
-- `02-lambda` and `03-agentcore` import the exports of `01-base`: deploy `01-base` first and destroy it last.
+- `02-lambda` and `03-agentcore` import the exports of `01-base` and `04-gateway`: deploy `01-base`, then `04-gateway`, then the compute stacks; destroy in the reverse order.
 - Why each service exists: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#5-aws-track).
 - The agent code ships as a zip, so the track needs no FastAPI and no Docker.
 - The stacks run the cdk-nag AwsSolutions checks; each suppression has a reason in the code.
@@ -43,6 +44,7 @@ Deploy in this order:
 (cd 04-aws/01-base && cdk deploy)                                   # Cognito, S3, CloudFront, secrets
 OPENAI_API_KEY=<your-openai-key> ANTHROPIC_API_KEY=<your-anthropic-key> 04-aws/.venv/bin/python 04-aws/scripts/set-provider-keys.py
 04-aws/.venv/bin/python 04-aws/scripts/create-test-user.py          # password comes from Secrets Manager
+(cd 04-aws/04-gateway && cdk deploy)                                # AgentCore Gateway, its Cognito client and secret
 bash 04-aws/scripts/build-lambda-zip.sh                             # Lambda package
 export OTEL_LAYER_ARN=<adot-python-layer-arn>                       # see the note below
 (cd 04-aws/02-lambda && cdk deploy)
@@ -59,8 +61,8 @@ The provider keys are read from your shell and written straight to Secrets Manag
 
 | Package | Unzipped | Limit |
 |---------|----------|-------|
-| Lambda | 124 MB | 250 MB unzipped including the layer (CDK uploads through S3) |
-| AgentCore, with Strands Box | 251 MB | 750 MB unzipped, 250 MB zipped ([direct code deployment](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-common-issues.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) |
+| Lambda | 153 MB (includes the 32 MB `bin/monty` of `programmatic_tool_caller`) | 250 MB unzipped including the layer (CDK uploads through S3) |
+| AgentCore, with Strands Box | 250 MB | 750 MB unzipped, 250 MB zipped ([direct code deployment](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-common-issues.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)) |
 
 Sizes are for the `coding` pack. The zipped size of the AgentCore package with Box is not measured. Strands Box is a sandbox that runs the agent under a policy for files, shell and network; how `build-lambda-zip.sh --agentcore` fetches it is in [`03-agentcore`](./03-agentcore/#how-do-i-deploy-and-destroy-it).
 
@@ -109,7 +111,9 @@ Extra checks in `04-aws/scripts/`:
 |--------|----------------|
 | `cold-start-check.py` | Lambda: the history survives a new execution environment. It adds then removes a harmless environment variable on the function to force one. |
 | `agentcore-session-check.py` | AgentCore: the history survives a new runtime session. |
-| `check-logs.py --since-minutes 30 <log-group> ...` | Credentials in logs: prints counts only, exits 1 on a hit. |
+| `check-logs.py --since-minutes 30 <log-group> ...` | Credentials in logs (provider keys, the gateway client secret, key shapes, JWTs): prints counts only, exits 1 on a hit. |
+| `check-gateway.py` (run with `01-agent/.venv/bin/python`) | Gateway: every target READY, 401 without a token, 403 with a user's token, tools listed through the Strands `auth` block, `check_python_syntax` and an AWS docs tool called. |
+| `gateway-turns.py <URL> [model]` | A deployment: one toolbox turn calls an MCP tool and one calls `check_python_syntax` through the gateway, one builder turn calls a gateway tool from `programmatic_tool_caller`. |
 | `browser-check.py <dir> [name] [toolbox\|builder]` | Chrome through Cognito sign-in, with screenshots saved in `<dir>` (needs Playwright). |
 
 ## How is access secured?
@@ -121,8 +125,20 @@ Every call needs a Cognito access token (JWT, JSON Web Token). Nothing in this t
 | Lambda API | The API Gateway Cognito authorizer validates the token and requires the scope `aws.cognito.signin.user.admin`, which ID tokens do not carry. The handler reads the user from the verified `sub` claim, never from the body. |
 | AgentCore | The runtime's JWT authorizer (`using_cognito`) accepts the two Cognito app clients and the same scope. `entrypoint.py` decodes the already validated token only to read `sub`. Never switch the runtime to IAM inbound auth without changing how the user is read. |
 | Per-user data | Sessions are stored under `sessions/<sub>/` and memory in the store `user-<sub>`; one user cannot read another's. |
+| Tool gateway | JWT authorizer limited to the gateway's machine client and the scope `model-swap-gateway/invoke`; a user's token gets 403. Its client secret lives in Secrets Manager and stays outside Box on AgentCore ([`04-gateway`](./04-gateway/#how-does-the-gateway-work)). |
 | Credentials | Provider keys live in Secrets Manager. On AgentCore they stay outside the Box sandbox (details in [`03-agentcore`](./03-agentcore/)). Logs and tool output are redacted. |
 | CORS | The Lambda API allows the CloudFront origin only, for preflight and gateway errors. AgentCore answers preflight with `*`, see [its CORS note](./03-agentcore/#why-is-it-built-this-way). |
+
+## How does the gateway work?
+
+`ModelSwapGateway` ([`04-gateway`](./04-gateway/)) is the agent's single source of tools on AWS. The agent loads no `tools/*.py` (`AGENT_PACK_TOOLS=off`) and one MCP server, the gateway ([`gateway/mcp.lambda.json`](./gateway/mcp.lambda.json), [`gateway/mcp.agentcore.json`](./gateway/mcp.agentcore.json)). The model sees `gateway_<target>___<tool>`, for example `gateway_codecheck___check_python_syntax`.
+
+| Host | How the agent authenticates |
+|------|-----------------------------|
+| Lambda | The Strands `MCPClient` `auth` block runs the OAuth client-credentials grant against Cognito and refreshes the token. `handler.py` reads the client id and secret from Secrets Manager into the two variables the file names. |
+| AgentCore | `box_runner.py` fetches the token outside Strands Box and an `env://` egress route adds it to requests to the gateway host, the only MCP host the Box policy permits. The workload holds a placeholder. |
+
+How to add a tool (a Lambda target), an MCP server (a target), the cost and how to remove it: [`04-gateway/README.md`](./04-gateway/). To remove the gateway, the compute stacks need their previous wiring (pack tools and `mcp.json`) back first, because they import its exports.
 
 ## How does memory work?
 
@@ -140,8 +156,11 @@ Each user gets a long-term memory store `user-<sub>` in the sessions table, next
 | `PROVIDER_KEYS_SECRET` | secret ARN | secret ARN | Secrets Manager secret with the OpenAI and Anthropic keys. |
 | `BEDROCK_ENABLED` | `true` | `true` | Offers the Bedrock models. |
 | `TURN_DEADLINE_SECONDS` | `25` | `270` | The agent ends a longer turn as `cancelled`. |
+| `MCP_GATEWAY_URL` | gateway URL | gateway URL | The agent's only MCP server. |
+| `GATEWAY_SECRET`, `GATEWAY_SCOPE` | secret ARN, scope | secret ARN, scope | The gateway's Cognito client and scope. |
+| `AGENT_PACK_TOOLS`, `AGENT_MCP_CONFIG` | `off`, `/var/task/mcp.gateway.json` | set inside the box | Pack tools off, the gateway servers file on. |
 | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` | `botocore` | `botocore` | Keeps the role's temporary access key id out of spans. |
-| Stack-specific | `ALLOWED_ORIGIN`, `AGENT_PACK_DIR`, OpenTelemetry settings | `BOX=on`, `OTEL_SERVICE_NAME` | See each stack README. |
+| Stack-specific | `ALLOWED_ORIGIN`, `AGENT_PACK_DIR`, `GATEWAY_ISSUER`, `MONTY_BIN`, OpenTelemetry settings | `BOX=on`, `GATEWAY_TOKEN_ENDPOINT`, `OTEL_SERVICE_NAME` | See each stack README. |
 
 ## What does it cost to run?
 
@@ -149,7 +168,8 @@ It is pay per use. These are estimates from list prices, not a bill.
 
 | Item | Estimate |
 |------|----------|
-| Idle | about 0.03 USD per day (two Secrets Manager secrets, DynamoDB point-in-time recovery, log storage) |
+| Idle | about 0.04 USD per day (three Secrets Manager secrets, DynamoDB point-in-time recovery, log storage) |
+| Tool gateway | under 1.50 USD per month at 500 turns ([`04-gateway`](./04-gateway/#what-does-it-cost)): 5 USD per million tool calls, Cognito token requests, one secret |
 | One turn | the model price shown in the UI, plus well under 0.01 USD of Lambda, API Gateway or AgentCore time |
 | Box on AgentCore | no idle cost; adds time per request and spans in CloudWatch `aws/spans` ([overhead](./03-agentcore/#how-does-strands-box-run-inside-agentcore)) |
 
@@ -161,10 +181,11 @@ Official prices: [Lambda](https://aws.amazon.com/lambda/pricing/?trk=87c4c426-cd
 
 ```bash
 export OTEL_LAYER_ARN=<adot-python-layer-arn>   # the 02-lambda app reads it at synth, also for destroy
-(cd 04-aws/03-agentcore && cdk destroy -f); (cd 04-aws/02-lambda && cdk destroy -f); (cd 04-aws/01-base && cdk destroy -f)
+(cd 04-aws/03-agentcore && cdk destroy -f); (cd 04-aws/02-lambda && cdk destroy -f)
+(cd 04-aws/04-gateway && cdk destroy -f); (cd 04-aws/01-base && cdk destroy -f)
 ```
 
-Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` cannot be deleted while the other two stacks import its CloudFormation exports.
+Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` cannot be deleted while another stack imports its CloudFormation exports, and `ModelSwapGateway` cannot be deleted while a compute stack imports its exports.
 
 ## Which documentation backs each decision?
 
@@ -174,6 +195,7 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 | Own AgentCore execution role: the statements of the "direct deploy execution role" page plus the trust policy conditions. | [Runtime permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | Grants: five DynamoDB actions (`GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, the calls `strands-dynamodb-storage` makes) and `secretsmanager:GetSecretValue` on one secret. | [strands-dynamodb-storage](https://github.com/aws/strands-dynamodb-storage#provisioning-and-permissions) |
 | CloudFront response headers: a custom policy, stricter than the managed `SecurityHeadersPolicy`. | [MDN frame-ancestors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) |
+| Tools through one AgentCore Gateway (`Gateway`, `GatewayTarget.for_mcp_server`, `for_lambda`, `GatewayAuthorizer.using_cognito`, stable L2 in `aws-cdk-lib` 2.279); Lambda uses the Strands `auth` block, AgentCore a Box egress route because Box cannot sign a gateway host. | [MCP server targets](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-MCPservers.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [MCP transports, OAuth](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Box network and credentials](https://strandsagents.com/docs/user-guide/box/guides/network-and-credentials/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | AgentCore entrypoint: `BedrockAgentCoreApp` with an async generator (SSE). Runtime construct: `aws_cdk.aws_bedrockagentcore.Runtime` (L2, `aws-cdk-lib` 2.279) with `from_code_asset` and `using_cognito`. | [Strands on AgentCore (Python)](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_bedrock_agentcore/python/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 
 ## What behaves in a way I may not expect?
@@ -183,6 +205,8 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 | AgentCore sessions | Each runtime session (header `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id`) has its own workspace. The UI and `live_swap.py` send it, padded to 33 characters, so a conversation keeps its workspace. Without it the next request can land elsewhere; the conversation still continues because it lives in DynamoDB under the body's `session_id`. |
 | Last model saved with the session | The runner stores it in `agent.state` (`01-agent/model_swap/runner.py`). Without it a new process cannot tell that the model changed, and `model_switched` is missing after a cold start. |
 | Provider-keys placeholder | `ModelSwapBase` creates the secret with `REPLACE_ME` values and `set-provider-keys.py` writes the real ones. Why the placeholder stays: [`01-base`](./01-base/#why-is-it-built-this-way). |
+| `programmatic_tool_caller` on AWS | `pydantic_monty` looks for its `monty` binary and, last, at `Path(__file__).parents[4]`, which raises `IndexError` under `/var/task`. The zips keep `bin/monty` and both stacks set `MONTY_BIN` to it. |
+| Tool names differ by track | Through the AgentCore Gateway a tool is `gateway_<target>___<tool>`; on a laptop it is the pack name (`check_python_syntax`) or the agentgateway name. A skill must not hardcode a tool name. |
 | Token validity | The Cognito app clients keep the default one hour for access and ID tokens. The UI uses the access token only. |
 
 ## Troubleshooting

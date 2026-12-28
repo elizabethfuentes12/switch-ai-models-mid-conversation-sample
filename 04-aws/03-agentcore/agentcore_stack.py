@@ -42,6 +42,11 @@ class AgentCoreStack(Stack):
         keys = secretsmanager.Secret.from_secret_complete_arn(
             self, "ProviderKeys", Fn.import_value("ModelSwapBase-ProviderKeysSecretArn")
         )
+        # The gateway of 04-gateway: the agent's only source of tools. The runtime reads the client secret and
+        # fetches the token outside the box (box_runner.gateway_token).
+        gateway_secret = secretsmanager.Secret.from_secret_complete_arn(
+            self, "GatewayClientSecret", Fn.import_value("ModelSwapGateway-ClientSecretArn")
+        )
         table = sessions_table(self)
 
         # The execution role of the "direct deploy execution role" page, nothing more: logs of this runtime,
@@ -145,6 +150,10 @@ class AgentCoreStack(Stack):
                 "TURN_DEADLINE_SECONDS": TURN_DEADLINE_SECONDS,
                 "PROVIDER_KEYS_SECRET": keys.secret_arn,
                 "BEDROCK_ENABLED": "true",
+                "MCP_GATEWAY_URL": Fn.import_value("ModelSwapGateway-Url"),
+                "GATEWAY_SECRET": gateway_secret.secret_arn,
+                "GATEWAY_SCOPE": Fn.import_value("ModelSwapGateway-Scope"),
+                "GATEWAY_TOKEN_ENDPOINT": Fn.import_value("ModelSwapGateway-TokenEndpoint"),
                 # Turns run inside Strands Box (box_runner.py); "off" runs the agent in the runtime process.
                 "BOX": "on",
                 "OTEL_SERVICE_NAME": "model-swap-agentcore",
@@ -155,6 +164,7 @@ class AgentCoreStack(Stack):
         )
         runtime.add_to_role_policy(sessions_access(table))
         runtime.add_to_role_policy(keys_access(keys))
+        runtime.add_to_role_policy(keys_access(gateway_secret))
         runtime.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],

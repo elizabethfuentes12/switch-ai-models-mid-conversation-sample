@@ -44,8 +44,10 @@ rm -rf "$WHEEL_DIR"
 PACK=$(01-agent/.venv/bin/python -c "import sys; sys.path.insert(0, '01-agent'); from model_swap.agent import pack_dir; print(pack_dir())")
 cp -R "$PACK" "$OUT/pack"
 echo "pack: $(basename "$PACK")"
-if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/"
-else cp 04-aws/03-agentcore/{entrypoint,box_runner,box_agent}.py "$OUT/"; fi
+# The agent sees only the gateway (04-aws/04-gateway): its MCP servers file goes next to the adapter. Lambda
+# authenticates with the `auth` block, the Box runner injects a bearer header instead.
+if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/"; cp 04-aws/gateway/mcp.lambda.json "$OUT/mcp.gateway.json"
+else cp 04-aws/03-agentcore/{entrypoint,box_runner,box_agent}.py "$OUT/"; cp 04-aws/gateway/mcp.agentcore.json "$OUT/mcp.gateway.json"; fi
 
 # 2b. AgentCore only: Strands Box (release archive, checksum from the release's SHA256SUMS.txt), the
 #     main executable and its two helpers kept together, as the Linux requirements page asks.
@@ -71,7 +73,9 @@ fi
 
 # 4. Console scripts: AgentCore looks for bin/opentelemetry-instrument in the zip. uv writes this
 #    machine's Python path in the shebang, so point it at the runtime's Python. Lambda needs none.
-if [ "$TARGET" = lambda ]; then rm -rf "${OUT:?}/bin"
+#    Both keep bin/monty: the harness's programmatic_tool_caller runs code in Monty workers spawned from that binary,
+#    and the stacks point MONTY_BIN at it (pydantic_monty's own lookup fails under /var/task, see the stack comments).
+if [ "$TARGET" = lambda ]; then find "$OUT/bin" -type f ! -name monty -delete
 else
   for f in "$OUT"/bin/*; do [ -f "$f" ] || continue
     LC_ALL=C sed -i.bak '1s|^#!.*python.*$|#!/usr/bin/env python3|' "$f" && rm -f "$f.bak" && chmod 755 "$f"
@@ -83,5 +87,6 @@ find "$OUT" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || 
 find "$OUT" -name '*.dist-info' -type d -prune -exec sh -c 'rm -f "$1/RECORD" "$1/direct_url.json"' _ {} \;
 echo "built $OUT: $(du -sm "$OUT" | cut -f1) MB unzipped"
 [ -e "$OUT/fastapi" ] && { echo "FAIL: fastapi is in the package" >&2; exit 1; }
+[ -x "$OUT/bin/monty" ] || { echo "FAIL: bin/monty missing (programmatic_tool_caller needs it)" >&2; exit 1; }
 [ "$TARGET" = agentcore ] && { [ -d "$OUT/jwt" ] || { echo "FAIL: PyJWT missing (entrypoint.py decodes the Cognito token with it)" >&2; exit 1; }; }
 echo "ok: no fastapi"

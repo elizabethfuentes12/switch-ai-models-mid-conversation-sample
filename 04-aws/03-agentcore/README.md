@@ -6,7 +6,7 @@ The agent (a Strands Agents harness agent) is deployed as a zip to Amazon Bedroc
 
 ## What does this stack create?
 
-`ModelSwapAgentCore` (`agentcore_stack.py`) imports the user pool, the two client ids and the provider-keys secret from `ModelSwapBase`.
+`ModelSwapAgentCore` (`agentcore_stack.py`) imports the user pool, the two client ids and the provider-keys secret from `ModelSwapBase`, and the gateway URL, scope, token endpoint and client secret from `ModelSwapGateway`.
 
 | Resource | Settings |
 |----------|----------|
@@ -14,10 +14,10 @@ The agent (a Strands Agents harness agent) is deployed as a zip to Amazon Bedroc
 | Authorizer | `using_cognito` with the web client and the CLI client, scope `aws.cognito.signin.user.admin`. |
 | Request headers | Only `Authorization` is allowlisted, so `entrypoint.py` can read the `sub` of the validated token. |
 | Execution role | Created in the stack, not the L2 default: the statements of the "direct deploy execution role" page (this runtime's log groups, X-Ray, `cloudwatch:PutMetricData` limited to the `bedrock-agentcore` namespace), plus the agent's own calls. The trust policy is limited by `aws:SourceAccount` and `aws:SourceArn`. |
-| Agent grants | The five DynamoDB actions, `secretsmanager:GetSecretValue` on one secret, `bedrock:InvokeModel*` on the Bedrock models in `models.json` only. |
+| Agent grants | The five DynamoDB actions, `secretsmanager:GetSecretValue` on two secrets (provider keys, gateway client), `bedrock:InvokeModel*` on the Bedrock models in `models.json` only. |
 | DynamoDB table `Sessions` | Same definition as the Lambda stack (`stack_common.py`): `pk`/`sk`, on-demand, TTL `expireAt` (30 days), point-in-time recovery. |
 
-The environment variables are in the [table of the track README](../README.md#which-environment-variables-do-the-stacks-set). This stack adds `BOX=on` (`off` runs the agent in the runtime process) and `OTEL_SERVICE_NAME=model-swap-agentcore`.
+The environment variables are in the [table of the track README](../README.md#which-environment-variables-do-the-stacks-set). This stack adds `BOX=on` (`off` runs the agent in the runtime process), `OTEL_SERVICE_NAME=model-swap-agentcore`, and for the gateway `MCP_GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_SCOPE`, `GATEWAY_TOKEN_ENDPOINT` (read by `box_runner.py` outside the box). Inside the box the agent gets `AGENT_PACK_TOOLS=off`, `AGENT_MCP_CONFIG` (the gateway file), `MCP_GATEWAY_URL`, `MONTY_BIN` and the `GATEWAY_TOKEN` placeholder.
 
 ## What does it output?
 
@@ -29,6 +29,8 @@ The environment variables are in the [table of the track README](../README.md#wh
 
 ## How do I deploy and destroy it?
 
+Deploy [`04-gateway`](../04-gateway/) first: this stack imports its exports.
+
 ```bash
 bash 04-aws/scripts/build-lambda-zip.sh --agentcore
 (cd 04-aws/03-agentcore && cdk deploy)
@@ -39,7 +41,7 @@ bash 04-aws/scripts/deploy-ui.sh agentcore
 
 - It resolves `aws-opentelemetry-distro==0.24.0` together with its own OpenTelemetry release, `protobuf` and `pyyaml`, not from `uv.lock`.
 - It downloads Strands Box v0.4.1 for Linux ARM64 and checks it against the release's `SHA256SUMS.txt`.
-- It rewrites the shebang of `bin/*` to the runtime's Python.
+- It rewrites the shebang of `bin/*` to the runtime's Python. `bin/monty` stays: `programmatic_tool_caller` spawns its workers from it (`MONTY_BIN`, set in the box's environment, with an `exec` grant).
 
 The package is 251 MB unzipped (limits: 750 MB unzipped, 250 MB zipped; the zipped size with Box is not measured).
 
@@ -68,7 +70,7 @@ Strands Box v0.4.1 ([source](https://github.com/strands-agents/box)) runs every 
 
 ### How do credentials stay outside the box?
 
-The workload's environment holds Box placeholders. The gateway signs Bedrock and DynamoDB requests with the runtime role (`aws://` route) and adds the OpenAI and Anthropic keys, read from Secrets Manager by the runtime, to requests to `api.openai.com` and `api.anthropic.com` (`env://` routes). A process in the box that reads `/proc/self/environ` finds placeholders.
+The workload's environment holds Box placeholders. The gateway signs Bedrock and DynamoDB requests with the runtime role (`aws://` route) and adds the OpenAI and Anthropic keys, read from Secrets Manager by the runtime, to requests to `api.openai.com` and `api.anthropic.com` (`env://` routes). The tool gateway ([`04-gateway`](../04-gateway/)) works the same way: the runtime fetches a Cognito client-credentials token with the client secret from Secrets Manager (`box_runner.gateway_token`, cached until 60 s before it expires), and an `[egress.gateway]` route puts it in the `Authorization` header of requests to the gateway host. The workload's servers file ([`../gateway/mcp.agentcore.json`](../gateway/mcp.agentcore.json)) sends `Bearer ${GATEWAY_TOKEN}`, a placeholder. A process in the box that reads `/proc/self/environ` finds placeholders.
 
 ### What does the policy allow?
 
@@ -76,7 +78,7 @@ The policy is default-deny (`policy_text` in `box_runner.py`).
 
 | Area | Allowed |
 |------|---------|
-| Network | The two model APIs, `bedrock-runtime` and `dynamodb` in the Region, and the hosts of the pack's `mcp.json` |
+| Network | The two model APIs, `bedrock-runtime` and `dynamodb` in the Region, and the tool gateway host (the host of `mcp.gateway.json`, `${VAR}` expanded) |
 | Shell | A short list of file and text commands plus `python3`; no `curl` |
 | Files | Only the session's workspace `/var/tmp/box-work/<user>/<session_id>` |
 

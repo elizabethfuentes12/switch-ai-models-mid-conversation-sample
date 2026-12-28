@@ -6,7 +6,7 @@ This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gat
 
 ## What does this stack create?
 
-`ModelSwapLambda` (`lambda_stack.py`) imports the user pool, the UI URL and the provider-keys secret from `ModelSwapBase`.
+`ModelSwapLambda` (`lambda_stack.py`) imports the user pool, the UI URL and the provider-keys secret from `ModelSwapBase`, and the gateway URL, issuer, scope and client secret from `ModelSwapGateway`.
 
 | Resource | Settings |
 |----------|----------|
@@ -16,7 +16,7 @@ This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gat
 | Gateway responses | Default 4XX and 5XX carry `Access-Control-Allow-Origin` for the UI origin, so the browser can read 401, 403 and 429. |
 | DynamoDB table `Sessions` | String `pk` and `sk`, on-demand billing, TTL on `expireAt` (30 days), point-in-time recovery, `DESTROY`. |
 | Log group `/model-swap/lambda/spans` | One week; receives the OpenTelemetry spans. |
-| Function role | The five DynamoDB actions on the table, `secretsmanager:GetSecretValue` on one secret, `bedrock:InvokeModel*` on the Bedrock models in `models.json` only, `xray:PutTraceSegments`, log writes to the spans group. |
+| Function role | The five DynamoDB actions on the table, `secretsmanager:GetSecretValue` on two secrets (provider keys, gateway client), `bedrock:InvokeModel*` on the Bedrock models in `models.json` only, `xray:PutTraceSegments`, log writes to the spans group. |
 
 The function has no Function URL. Its only invoke permission comes from the API Gateway integration.
 
@@ -31,7 +31,7 @@ The function has no Function URL. Its only invoke permission comes from the API 
 
 ## How do I deploy and destroy it?
 
-Build the zip, give the ADOT layer ARN, deploy, then publish the UI against this API:
+Deploy [`04-gateway`](../04-gateway/) first: this stack imports its exports. Build the zip, give the ADOT layer ARN, deploy, then publish the UI against this API:
 
 ```bash
 bash 04-aws/scripts/build-lambda-zip.sh
@@ -71,7 +71,12 @@ The variables shared with the AgentCore stack are in the [table of the track REA
 | Variable | Value | Meaning |
 |----------|-------|---------|
 | `ALLOWED_ORIGIN` | the UI URL | CORS origin of the API |
-| `AGENT_PACK_DIR` | `/var/task/pack` | Where the zip holds the pack |
+| `AGENT_PACK_DIR` | `/var/task/pack` | Where the zip holds the pack (instructions and skills; its tools and `mcp.json` are not used here) |
+| `AGENT_PACK_TOOLS` | `off` | The pack's `tools/*.py` are not loaded: every tool comes from the gateway |
+| `AGENT_MCP_CONFIG` | `/var/task/mcp.gateway.json` | The gateway entry ([`../gateway/mcp.lambda.json`](../gateway/mcp.lambda.json)) with the Strands `auth` block |
+| `MCP_GATEWAY_URL`, `GATEWAY_ISSUER`, `GATEWAY_SCOPE` | `ModelSwapGateway` exports | Where the gateway is and how to get its token |
+| `GATEWAY_SECRET` | secret ARN | Client id and secret of the gateway's Cognito client; `handler.py` reads it once per execution environment into `GATEWAY_CLIENT_ID` and `GATEWAY_CLIENT_SECRET` |
+| `MONTY_BIN` | `/var/task/bin/monty` | The Monty worker binary of `programmatic_tool_caller`; its default lookup raises `IndexError` under `/var/task` |
 | `AWS_LAMBDA_EXEC_WRAPPER` | `/opt/otel-instrument` | The layer's wrapper that instruments `handler.py` |
 | `OTEL_SERVICE_NAME` | `model-swap-lambda` | Service name in traces |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | X-Ray OTLP endpoint of the Region | Where spans go; the log group comes in `OTEL_EXPORTER_OTLP_TRACES_HEADERS` |
@@ -91,7 +96,7 @@ The variables shared with the AgentCore stack are in the [table of the track REA
 
 ### Can the agent run code on this stack?
 
-Builder mode with file and shell tools runs only inside Strands Box, which this stack does not use. Here the model gets the pack's tools and a Monty interpreter (Python in a sandbox with no filesystem or network). See [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
+Builder mode with file and shell tools runs only inside Strands Box, which this stack does not use. Here the model gets the gateway's tools and `programmatic_tool_caller`, a Monty interpreter (Python in a sandbox with no filesystem or network) that can call those tools. See [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
 
 More answers (streaming, pack and model changes, where a conversation lives) are in the [track FAQ](../README.md#faq).
 

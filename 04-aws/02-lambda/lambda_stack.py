@@ -54,6 +54,11 @@ class LambdaStack(Stack):
             self, "ProviderKeys", Fn.import_value("ModelSwapBase-ProviderKeysSecretArn")
         )
 
+        # The gateway of 04-gateway: the agent's only source of tools. Its client secret is read at run time.
+        gateway_secret = secretsmanager.Secret.from_secret_complete_arn(
+            self, "GatewayClientSecret", Fn.import_value("ModelSwapGateway-ClientSecretArn")
+        )
+
         # Conversation history and long-term memory (strands-dynamodb-storage, pk/sk).
         table = sessions_table(self)
 
@@ -97,6 +102,18 @@ class LambdaStack(Stack):
                 "PROVIDER_KEYS_SECRET": keys.secret_arn,
                 "BEDROCK_ENABLED": "true",
                 "ALLOWED_ORIGIN": ui_url,
+                # Tools and MCP servers come from the gateway only (04-aws/gateway/mcp.lambda.json); the Strands
+                # `auth` block does the OAuth client-credentials grant and refreshes the token.
+                "AGENT_PACK_TOOLS": "off",
+                # programmatic_tool_caller runs code in Monty workers. pydantic_monty looks for its binary next to the
+                # interpreter, then on PATH, then as a dev build at Path(__file__).parents[4], which raises IndexError
+                # under /var/task; MONTY_BIN is its documented override (pydantic_monty/_binary.py, find_monty_binary).
+                "MONTY_BIN": "/var/task/bin/monty",
+                "AGENT_MCP_CONFIG": "/var/task/mcp.gateway.json",
+                "MCP_GATEWAY_URL": Fn.import_value("ModelSwapGateway-Url"),
+                "GATEWAY_ISSUER": Fn.import_value("ModelSwapGateway-Issuer"),
+                "GATEWAY_SCOPE": Fn.import_value("ModelSwapGateway-Scope"),
+                "GATEWAY_SECRET": gateway_secret.secret_arn,
                 # Traces: the documented OpenTelemetry settings for an agent on Lambda
                 # https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-send-ai-agent-telemetry.html
                 "AWS_LAMBDA_EXEC_WRAPPER": "/opt/otel-instrument",  # the layer's wrapper instruments handler.py
@@ -119,6 +136,7 @@ class LambdaStack(Stack):
         )
         fn.add_to_role_policy(sessions_access(table))
         fn.add_to_role_policy(keys_access(keys))
+        fn.add_to_role_policy(keys_access(gateway_secret))
         fn.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],

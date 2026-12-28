@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "gateway": {
+      "url": "${MCP_GATEWAY_URL}",
+      "headers": {"Authorization": "Bearer ${GATEWAY_TOKEN}"},
+      "tool_filters": {
+        "allowed": [
+          "awsdocs___aws___(search|read)_documentation$",
+          "codecheck___",
+          "deepwiki___",
+          "context7___"
+        ]
+      },
+      "auto_reconnect": true,
+      "continue_on_error": false
+    }
+  }
+}

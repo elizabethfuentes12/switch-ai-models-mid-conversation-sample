@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "gateway": {
+      "url": "${MCP_GATEWAY_URL}",
+      "auth": {
+        "client_id": "${GATEWAY_CLIENT_ID}",
+        "client_secret": "${GATEWAY_CLIENT_SECRET}",
+        "issuer": "${GATEWAY_ISSUER}",
+        "scopes": ["${GATEWAY_SCOPE}"]
+      },
+      "tool_filters": {
+        "allowed": [
+          "awsdocs___aws___(search|read)_documentation$",
+          "codecheck___",
+          "deepwiki___",
+          "context7___"
+        ]
+      },
+      "auto_reconnect": true,
+      "continue_on_error": false
+    }
+  }
+}

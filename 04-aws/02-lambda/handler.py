@@ -19,12 +19,31 @@ import logging
 import os
 from typing import Any
 
+import boto3
 from model_swap import api, secrets
 
 secrets.install_log_redaction()
 # The root logger's level, as the Lambda Python logging guide sets it
 # (https://docs.aws.amazon.com/lambda/latest/dg/python-logging.html).
 logging.getLogger().setLevel(logging.INFO)
+
+
+def _load_gateway_credentials() -> None:
+    """Put the gateway's client id and secret in the environment, where the ``${VAR}`` of mcp.gateway.json reads them.
+
+    They come from Secrets Manager once per execution environment and never from the function's configuration;
+    ``get_secret`` registers the secret for log redaction.
+    """
+    arn = os.environ.get("GATEWAY_SECRET")
+    if not arn:
+        return
+    blob = json.loads(boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"])
+    os.environ["GATEWAY_CLIENT_ID"] = blob["client_id"]
+    os.environ["GATEWAY_CLIENT_SECRET"] = blob["client_secret"]
+    secrets.get_secret("GATEWAY_CLIENT_SECRET")
+
+
+_load_gateway_credentials()
 
 MAX_BODY_BYTES = 16 * 1024  # same limit as the FastAPI adapter
 _ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "")

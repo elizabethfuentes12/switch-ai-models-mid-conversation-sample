@@ -127,7 +127,8 @@ async def run_mode(send, mode: str, chain: list[str]) -> list[str]:
             failures.append(f"{tag}: a credential appeared in the events")
         if turn == 0:
             skill_loaded = "skills" in r["tools"]
-            if FIRST_TOOL in r["tools"]:
+            # endswith: through a gateway the name is prefixed (gateway_codecheck___check_python_syntax)
+            if any(t.endswith(FIRST_TOOL) for t in r["tools"]):
                 tool_numbers = set(re.findall(r"\d+(?:\.\d+)?", r["results"]))
             continue
         if not r["switch"] or r["switch"]["messages_kept"] <= kept:
