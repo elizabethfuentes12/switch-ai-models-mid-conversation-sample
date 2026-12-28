@@ -28,7 +28,8 @@ DIST=$(out ModelSwapBase UiDistributionId)
 [ -d 02-web ] && [ -f 02-web/index.html ] || { echo "02-web/index.html not found" >&2; exit 1; }
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-cp -R 02-web/. "$TMP/"
+# Only what the page loads: the README, the demo recorder and anything else in 02-web stay unpublished.
+cp 02-web/index.html 02-web/app.js 02-web/style.css "$TMP/"
 $PY - "$TMP/config.json" "$TARGET" <<'PYEOF'
 import json, sys
 sys.path.insert(0, "04-aws/scripts")
@@ -52,12 +53,11 @@ cfg = {
         "issuer": f"https://cognito-idp.{REGION}.amazonaws.com/{base['UserPoolId']}",
         "clientId": base["WebClientId"],
         "scope": "openid aws.cognito.signin.user.admin",
-        "tokenUse": "access",
         "redirectUri": base["UiUrl"] + "/",
-        "authorizationEndpoint": domain + "/oauth2/authorize",
-        "tokenEndpoint": domain + "/oauth2/token",
+        # The page finds the authorize and token endpoints through OIDC discovery on the issuer; Cognito's
+        # discovery document has no end-session endpoint, so the logout endpoint is given here
+        # (https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html).
         "logoutEndpoint": domain + "/logout",
-        "logoutRedirectParam": "logout_uri",
     },
 }
 json.dump(cfg, open(sys.argv[1], "w"), indent=2)

@@ -2,7 +2,8 @@
 
 import re
 import shutil
-import tomllib
+import subprocess
+import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -13,20 +14,6 @@ from model_swap.agent import _mcp_config, build_agent, pack_dir
 PACKS = Path(__file__).resolve().parents[1] / "packs"
 TRAVEL, CODING = PACKS / "travel", PACKS / "coding"
 A = "openai/gpt-6-luna"
-
-NEW_TOOL = '''
-from strands import tool
-
-@tool
-def visa_requirements(nationality: str, destination: str) -> str:
-    """Visa requirement for a nationality travelling to a country.
-
-    Args:
-        nationality: Traveler nationality.
-        destination: Destination country.
-    """
-    return "no visa"
-'''
 
 NEW_SKILL = """---
 name: packing-list
@@ -48,10 +35,10 @@ def test_default_pack_is_coding(monkeypatch):
     assert pack_dir() == CODING
 
 
-def test_coding_pack_tools_skills_and_mcp_config(fakes, monkeypatch):
+def test_coding_pack_tool_and_mcp_config(fakes, monkeypatch):
     monkeypatch.setenv("AGENT_PACK", "coding")
-    assert "check_python_syntax" in tool_names(build_agent("toolbox", A, "c1"))
-    assert "check_python_syntax" in tool_names(build_agent("sdk", A, "c2"))
+    assert "check_python_syntax" in tool_names(build_agent("toolbox", "c1"))
+    assert "check_python_syntax" in tool_names(build_agent("sdk", "c2"))
     assert _mcp_config(CODING) is None  # AGENT_MCP=off
     monkeypatch.setenv("AGENT_MCP", "on")
     assert _mcp_config(CODING) == str(CODING / "mcp.json")
@@ -61,43 +48,33 @@ def test_coding_pack_tools_skills_and_mcp_config(fakes, monkeypatch):
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
-        ("def f(x):\n    return x\n", {"valid": True, "definitions": ["f"]}),
+        ("def f(x):\n    return x\n", {"valid": True}),
         ("def f(x)\n    return x\n", {"valid": False, "line": 1}),
-        ("x" * 20_001, {"valid": False}),
     ],
 )
 def test_check_python_syntax_parses_without_running(code, expected):
     from strands.tools.loader import load_tools_from_file_path
 
     (check,) = load_tools_from_file_path(str(CODING / "tools" / "code.py"))
-    result = check._tool_func(code)
+    result = check(code)  # a decorated tool stays directly callable
     assert expected.items() <= result.items()
 
 
 def test_toolbox_and_sdk_expose_the_pack_tools_and_builder_does_not(fakes):
-    travel = {"search_flights", "search_hotels", "get_weather", "convert_currency"}
-    assert travel <= tool_names(build_agent("toolbox", A, "t1"))
-    assert travel <= tool_names(build_agent("sdk", A, "t2"))
-    builder = tool_names(build_agent("builder", A, "t3"))
+    travel = {"trip_dates"}
+    assert travel <= tool_names(build_agent("toolbox", "t1"))
+    assert travel <= tool_names(build_agent("sdk", "t2"))
+    builder = tool_names(build_agent("builder", "t3"))
     assert not travel & builder
     assert {"skills", "programmatic_tool_caller"} <= builder
-    assert "shell" not in tool_names(build_agent("toolbox", A, "t4"))
+    assert "shell" not in tool_names(build_agent("toolbox", "t4"))
 
 
 def test_builder_gets_host_file_and_shell_tools_only_inside_strands_box(fakes, monkeypatch):
     host_tools = {"read", "write", "edit", "shell"}
-    assert not host_tools & tool_names(build_agent("builder", A, "s1"))
+    assert not host_tools & tool_names(build_agent("builder", "s1"))
     monkeypatch.setenv("AGENT_SANDBOX", "box")
-    assert host_tools <= tool_names(build_agent("builder", A, "s2"))
-
-
-def test_new_tool_file_appears_without_code_changes(fakes, monkeypatch, tmp_path):
-    pack = tmp_path / "pack"
-    shutil.copytree(TRAVEL, pack)
-    (pack / "tools" / "visa.py").write_text(NEW_TOOL)
-    monkeypatch.setenv("AGENT_PACK_DIR", str(pack))
-    assert "visa_requirements" in tool_names(build_agent("toolbox", A, "x1"))
-    assert "visa_requirements" in tool_names(build_agent("sdk", A, "x2"))
+    assert host_tools <= tool_names(build_agent("builder", "s2"))
 
 
 async def test_new_skill_folder_is_offered_to_the_model(fakes, monkeypatch, tmp_path):
@@ -141,43 +118,38 @@ def test_private_helper_module_is_ignored_and_importable_by_a_tool(fakes, monkey
         "from strands import tool\nfrom _helpers import VALUE\n\n@tool\n"
         "def uses_helper(x: str) -> str:\n    'Return VALUE.'\n    return VALUE\n"
     )
-    assert "uses_helper" in tool_names(build_agent(mode, A, "h1"))
+    assert "uses_helper" in tool_names(build_agent(mode, "h1"))
 
 
 def test_public_file_without_a_tool_names_the_file(fakes, monkeypatch, tmp_path):
     pack = pack_copy(monkeypatch, tmp_path)
     (pack / "tools" / "helpers.py").write_text("VALUE = 1\n")
     with pytest.raises(ValueError, match="helpers.py"):
-        build_agent("toolbox", A, "h2")
+        build_agent("toolbox", "h2")
 
 
 @pytest.mark.parametrize("mode", ["toolbox", "sdk"])
 def test_duplicate_tool_names_across_files_raise(fakes, monkeypatch, tmp_path, mode):
     pack = pack_copy(monkeypatch, tmp_path)
-    (pack / "tools" / "zdup.py").write_text(tool_file("again", "get_weather"))
-    with pytest.raises(ValueError, match=r"get_weather.*travel\.py.*zdup\.py"):
-        build_agent(mode, A, "d1")
-
-
-def test_pack_tool_named_like_a_harness_builtin_raises(fakes, monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMORY_STORE", "memory")
-    pack = pack_copy(monkeypatch, tmp_path)
-    (pack / "tools" / "mine.py").write_text(tool_file("mine", "search_memory"))
-    with pytest.raises(ValueError, match="search_memory"):
-        build_agent("toolbox", A, "d2")
+    (pack / "tools" / "zdup.py").write_text(tool_file("again", "trip_dates"))
+    with pytest.raises(ValueError, match=r"trip_dates.*trip_dates\.py.*zdup\.py"):
+        build_agent(mode, "d1")
 
 
 def test_pack_without_instructions_says_how_to_point_at_one(fakes, monkeypatch, tmp_path):
     pack = pack_copy(monkeypatch, tmp_path)
     (pack / "instructions.md").unlink()
     with pytest.raises(FileNotFoundError, match="AGENT_PACK_DIR"):
-        build_agent("toolbox", A, "i1")
+        build_agent("toolbox", "i1")
 
 
-def test_models_json_is_declared_as_package_data():
-    # Config guard only: it reads pyproject.toml. It cannot catch a wrong path or a broken wheel.
-    pyproject = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
-    assert "models.json" in pyproject["tool"]["setuptools"]["package-data"]["model_swap"]
+def test_built_wheel_contains_models_json(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run(
+        ["uv", "build", "--wheel", "-o", str(tmp_path), str(root)], check=True, capture_output=True
+    )
+    (wheel,) = tmp_path.glob("*.whl")
+    assert "model_swap/models.json" in zipfile.ZipFile(wheel).namelist()
 
 
 @pytest.mark.parametrize("mode", ["toolbox", "builder"])
@@ -191,9 +163,34 @@ async def test_model_sees_the_date_and_not_the_host_agents_md(fakes, monkeypatch
     assert f"<date>{date.today().isoformat()}</date>" in sent
 
 
-@pytest.mark.parametrize("mode", ["toolbox", "sdk"])
-def test_pack_without_a_tools_folder_builds_with_no_pack_tools(fakes, monkeypatch, tmp_path, mode):
-    pack = pack_copy(monkeypatch, tmp_path)
-    shutil.rmtree(pack / "tools")
-    names = tool_names(build_agent(mode, A, "n1"))
-    assert "search_flights" not in names and "get_weather" not in names
+def test_memory_store_adds_search_memory_and_fixes_the_extraction_model(fakes, monkeypatch):
+    monkeypatch.setenv("MEMORY_STORE", "memory")
+    monkeypatch.setenv("MEMORY_EXTRACTOR_MODEL", "anthropic/claude-haiku-5-5")
+    agent = build_agent("toolbox", "mem1")
+    assert "search_memory" in tool_names(agent)
+    assert agent.aux_model is fakes["anthropic/claude-haiku-5-5"]
+
+
+def test_memory_store_is_per_user(fakes, monkeypatch):
+    monkeypatch.setenv("MEMORY_STORE", "memory")
+    from model_swap import state
+
+    assert [s.name for s in state.memory_option("alice")["stores"]] == ["user-alice"]
+    assert [s.name for s in state.memory_option("bob")["stores"]] == ["user-bob"]
+    assert "search_memory" in tool_names(build_agent("sdk", "m1", "alice"))  # sdk mode gets the same store
+
+
+def test_memory_is_off_until_a_storage_is_named(fakes):
+    assert build_agent("toolbox", "m3").memory_manager is None
+
+
+def test_trip_dates_adds_nights_and_names_weekdays():
+    from strands.tools.loader import load_tools_from_file_path
+
+    (trip_dates,) = load_tools_from_file_path(str(TRAVEL / "tools" / "trip_dates.py"))
+    result = trip_dates("2026-12-30", 3)
+    assert result["end"] == "2027-01-02" and result["days"][0] == {
+        "date": "2026-12-30",
+        "weekday": "Wednesday",
+    }
+    assert "error" in trip_dates("30/12/2026", 3) and "error" in trip_dates("2026-12-30", 0)

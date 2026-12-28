@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- No inline script or style, no eval. connect-src allows https anywhere (the API and the OIDC
-     issuer come from config.json) and plain http only for localhost. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'">
+<!-- No inline script or style, no eval. connect-src is fixed here because config.json is read at run
+     time: 'self' (local server, same-origin API) plus the AWS hosts the deployments use
+     (API Gateway, AgentCore, Cognito issuer, Cognito hosted domain, MicroVM endpoint). A meta CSP cannot
+     carry frame-ancestors or report-uri (MDN); a server can add a tighter header with the exact
+     origins, and the browser enforces both policies. See README, "Content-Security-Policy". -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com https://*.on.aws; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Same conversation, different model</title>
 <link rel="icon" href="data:,">
@@ -39,7 +42,8 @@
   <ol id="pads" class="pads"></ol>
   <div id="frog" class="frog" aria-hidden="true">
     <div class="frog-flip">
-      <!-- The Strands frog: the 39 paths of https://strandsagents.com/favicon.svg, copied inline. -->
+      <!-- The Strands frog: the 39 paths of https://strandsagents.com/favicon.svg, copied inline. The file is in
+           github.com/strands-agents/docs (site/public/favicon.svg), licensed Apache-2.0 (Strands Agents project). -->
       <svg class="frog-body" viewBox="0 0 40 40" width="48" height="48" fill="none" shape-rendering="crispEdges" focusable="false">
         <g transform="translate(4 4)">
           <path d="M32 15.2402H30.48V25.9102H32V15.2402Z"/>

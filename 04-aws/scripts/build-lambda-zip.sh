@@ -10,14 +10,15 @@ OUT="04-aws/build/$TARGET"
 rm -rf "$OUT" && mkdir -p "$OUT"
 
 # 1. Pinned dependencies from uv.lock: core + the `aws` extra, never the `server` extra, and never
-#    FastAPI or uvicorn (the AWS track serves with a handler / the AgentCore entrypoint, not a web server).
+#    FastAPI (the AWS track uses a plain Lambda handler / the AgentCore entrypoint). AgentCore gets
+#    uvicorn from bedrock-agentcore.
 REQ=$(mktemp)
 EXCLUDES=(--no-emit-package fastapi)
 if [ "$TARGET" = lambda ]; then
-  EXCLUDES+=(--no-emit-package uvicorn --no-emit-package watchfiles --no-emit-package httptools
+  EXCLUDES+=(--no-emit-package watchfiles --no-emit-package httptools
              --no-emit-package uvloop --no-emit-package websockets --no-emit-package bedrock-agentcore)
 fi
-uv export --frozen --no-dev --extra aws --no-emit-project --no-hashes "${EXCLUDES[@]}" 2>/dev/null \
+uv export --frozen --no-dev --extra aws --no-emit-project --no-hashes "${EXCLUDES[@]}" \
   | grep -v '^#' | sed 's/ *#.*//' | grep -v '^ *$' > "$REQ"
 if [ "$TARGET" = lambda ]; then
   uv pip install --quiet --target "$OUT" --python-platform aarch64-manylinux_2_28 --python-version 3.13 \
@@ -35,7 +36,7 @@ rm -f "$REQ"
 
 # 2. The core package as a wheel (pure Python), then the pack and the adapter.
 WHEEL_DIR=$(mktemp -d)
-uv build --wheel --out-dir "$WHEEL_DIR" . >/dev/null 2>&1
+uv build --quiet --wheel --out-dir "$WHEEL_DIR" .
 uv pip install --quiet --target "$OUT" --python-platform aarch64-manylinux_2_28 --python-version 3.13 \
   --no-deps "$WHEEL_DIR"/model_swap-*.whl
 rm -rf "$WHEEL_DIR"
@@ -43,7 +44,7 @@ rm -rf "$WHEEL_DIR"
 PACK=$(.venv/bin/python -c "import sys; sys.path.insert(0, '01-agent'); from model_swap.agent import pack_dir; print(pack_dir())")
 cp -R "$PACK" "$OUT/pack"
 echo "pack: $(basename "$PACK")"
-if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/handler.py"
+if [ "$TARGET" = lambda ]; then cp 04-aws/02-lambda/handler.py "$OUT/"
 else cp 04-aws/03-agentcore/{entrypoint,box_runner,box_agent}.py "$OUT/"; fi
 
 # 2b. AgentCore only: Strands Box (release archive, checksum from the release's SHA256SUMS.txt), the
@@ -70,7 +71,7 @@ fi
 
 # 4. Console scripts: AgentCore looks for bin/opentelemetry-instrument in the zip. uv writes this
 #    machine's Python path in the shebang, so point it at the runtime's Python. Lambda needs none.
-if [ "$TARGET" = lambda ]; then rm -rf "$OUT/bin"
+if [ "$TARGET" = lambda ]; then rm -rf "${OUT:?}/bin"
 else
   for f in "$OUT"/bin/*; do [ -f "$f" ] || continue
     LC_ALL=C sed -i.bak '1s|^#!.*python.*$|#!/usr/bin/env python3|' "$f" && rm -f "$f.bak" && chmod 755 "$f"
@@ -79,9 +80,8 @@ fi
 
 # 5. Trim what the runtime never reads.
 find "$OUT" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
-find "$OUT" -name '*.dist-info' -type d -prune -exec rm -rf {}/RECORD {}/direct_url.json 2>/dev/null || true
+find "$OUT" -name '*.dist-info' -type d -prune -exec sh -c 'rm -f "$1/RECORD" "$1/direct_url.json"' _ {} \;
 echo "built $OUT: $(du -sm "$OUT" | cut -f1) MB unzipped"
-for bad in fastapi $([ "$TARGET" = lambda ] && echo uvicorn); do
-  [ -e "$OUT/$bad" ] && { echo "FAIL: $bad is in the package" >&2; exit 1; }
-done
-echo "ok: no fastapi$([ "$TARGET" = lambda ] && echo ', no uvicorn')"
+[ -e "$OUT/fastapi" ] && { echo "FAIL: fastapi is in the package" >&2; exit 1; }
+[ "$TARGET" = agentcore ] && { [ -d "$OUT/jwt" ] || { echo "FAIL: PyJWT missing (entrypoint.py decodes the Cognito token with it)" >&2; exit 1; }; }
+echo "ok: no fastapi"

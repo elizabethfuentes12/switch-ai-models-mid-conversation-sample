@@ -4,61 +4,109 @@ The agent is the zip built by `scripts/build-lambda-zip.sh --agentcore`. Callers
 test scripts) call the runtime endpoint directly with the Cognito access token.
 """
 
-import json
+import sys
 from pathlib import Path
 
-from aws_cdk import CfnOutput, Fn, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Fn, Stack
 from aws_cdk import aws_bedrockagentcore as agentcore
-from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_secretsmanager as secretsmanager
 from cdk_nag import NagPackSuppression, NagSuppressions
 from constructs import Construct
 
-REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from stack_common import (
+    DEFAULT_MODEL,
+    REPO,
+    STATE_TTL_DAYS,
+    bedrock_resources,
+    keys_access,
+    sessions_access,
+    sessions_table,
+)
+
 BUILD = REPO / "04-aws" / "build" / "agentcore"
-
-
-def bedrock_resources(stack: Stack) -> list[str]:
-    """ARNs of the Bedrock models in models.json (and nothing else)."""
-    listing = json.loads((REPO / "01-agent" / "model_swap" / "models.json").read_text())
-    arns: list[str] = []
-    for item in listing["models"]:
-        provider, _, model = item["spec"].partition("/")
-        if provider != "bedrock":
-            continue
-        if model.startswith("us."):  # cross-Region inference profile: the profile and its models
-            arns.append(f"arn:aws:bedrock:{stack.region}:{stack.account}:inference-profile/{model}")
-            arns.append(f"arn:aws:bedrock:*::foundation-model/{model.removeprefix('us.')}")
-        else:
-            arns.append(f"arn:aws:bedrock:{stack.region}::foundation-model/{model}")
-    return arns
+RUNTIME_NAME = "model_swap"
+# AgentCore Runtime ends a synchronous request after 15 minutes
+# (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/bedrock-agentcore-limits.html). A turn inside
+# Strands Box is cancelled by the agent at this deadline and killed 10 s later (box_runner.TIMEOUT_SECONDS).
+TURN_DEADLINE_SECONDS = "270"
 
 
 class AgentCoreStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        pool_id = Fn.import_value("ModelSwapBase-UserPoolId")
+        pool = cognito.UserPool.from_user_pool_id(self, "Users", Fn.import_value("ModelSwapBase-UserPoolId"))
         keys = secretsmanager.Secret.from_secret_complete_arn(
             self, "ProviderKeys", Fn.import_value("ModelSwapBase-ProviderKeysSecretArn")
         )
-        table = dynamodb.Table(
+        table = sessions_table(self)
+
+        # The execution role of the "direct deploy execution role" page, nothing more: logs of this runtime,
+        # X-Ray, its CloudWatch metrics namespace, plus the agent's own calls below. The L2 default role also
+        # grants AgentCore Identity token actions (GetWorkloadAccessTokenForUserId among them), which the page
+        # advises against when they are not used; this agent uses no outbound identity.
+        # https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+        # Trust policy of the same page ("AgentCore Runtime trust policy"): this account's runtimes only.
+        role = iam.Role(
             self,
-            "Sessions",
-            partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
-            sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
-            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
-            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
-                point_in_time_recovery_enabled=True
+            "RuntimeRole",
+            assumed_by=iam.ServicePrincipal(
+                "bedrock-agentcore.amazonaws.com",
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{self.region}:{self.account}:*"},
+                },
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+        )
+        logs_arn = f"arn:aws:logs:{self.region}:{self.account}:log-group"
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["logs:DescribeLogStreams", "logs:CreateLogGroup"],
+                resources=[f"{logs_arn}:/aws/bedrock-agentcore/runtimes/*"],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["logs:PutResourcePolicy"],
+                resources=[f"{logs_arn}:/aws/bedrock-agentcore/runtimes/{RUNTIME_NAME}-*"],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(actions=["logs:DescribeLogGroups"], resources=[f"{logs_arn}:*"])
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                resources=[f"{logs_arn}:/aws/bedrock-agentcore/runtimes/*:log-stream:*"],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "xray:PutTraceSegments",
+                    "xray:PutTelemetryRecords",
+                    "xray:GetSamplingRules",
+                    "xray:GetSamplingTargets",
+                ],
+                resources=["*"],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["cloudwatch:PutMetricData"],
+                resources=["*"],
+                conditions={"StringEquals": {"cloudwatch:namespace": "bedrock-agentcore"}},
+            )
         )
 
         runtime = agentcore.Runtime(
             self,
             "Agent",
-            runtime_name="model_swap",
+            runtime_name=RUNTIME_NAME,
+            execution_role=role,
             description="One Strands agent that switches model mid-conversation",
             agent_runtime_artifact=agentcore.AgentRuntimeArtifact.from_code_asset(
                 path=str(BUILD),
@@ -66,32 +114,47 @@ class AgentCoreStack(Stack):
                 # ADOT is not bundled by the runtime: start the agent under it (AgentCore observability docs).
                 entrypoint=["opentelemetry-instrument", "entrypoint.py"],
             ),
-            authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_jwt(
-                discovery_url=f"https://cognito-idp.{self.region}.amazonaws.com/{pool_id}/.well-known/openid-configuration",
-                allowed_clients=[
-                    Fn.import_value("ModelSwapBase-WebClientId"),
-                    Fn.import_value("ModelSwapBase-CliClientId"),
+            # Cognito access tokens of the two app clients that carry the admin scope (the same rule the Lambda API
+            # applies). entrypoint.py trusts the token's claims only because this authorizer validated it:
+            # never switch the runtime to IAM inbound auth without changing how the user is read.
+            authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_cognito(
+                pool,
+                [
+                    cognito.UserPoolClient.from_user_pool_client_id(
+                        self, "WebClient", Fn.import_value("ModelSwapBase-WebClientId")
+                    ),
+                    cognito.UserPoolClient.from_user_pool_client_id(
+                        self, "CliClient", Fn.import_value("ModelSwapBase-CliClientId")
+                    ),
                 ],
+                allowed_scopes=["aws.cognito.signin.user.admin"],
+            ),
+            # The runtime forwards only allowlisted headers: Authorization lets entrypoint.py read the Cognito
+            # `sub` (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html, Step 7).
+            request_header_configuration=agentcore.RequestHeaderConfiguration(
+                allowlisted_headers=["Authorization"]
             ),
             tracing_enabled=True,
             environment_variables={
                 "SESSION_STORE": "dynamodb",
-                "MEMORY_STORE": "none",
+                # Long-term memory per user in the sessions table; "none" turns it off (README, "Memory").
+                "MEMORY_STORE": "dynamodb",
+                "MEMORY_EXTRACTOR_MODEL": DEFAULT_MODEL,
                 "STATE_DYNAMODB_TABLE": table.table_name,
+                "STATE_TTL_DAYS": STATE_TTL_DAYS,
+                "TURN_DEADLINE_SECONDS": TURN_DEADLINE_SECONDS,
                 "PROVIDER_KEYS_SECRET": keys.secret_arn,
                 "BEDROCK_ENABLED": "true",
-                "AWS_REGION": self.region,
                 # Turns run inside Strands Box (box_runner.py); "off" runs the agent in the runtime process.
                 "BOX": "on",
-                "BOX_PROBE": "off",
                 "OTEL_SERVICE_NAME": "model-swap-agentcore",
                 "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT": "true",
                 # botocore spans carry the role's temporary access key id (aws.auth.account.access_key).
                 "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "botocore",
             },
         )
-        table.grant_read_write_data(runtime.role)
-        keys.grant_read(runtime.role)
+        runtime.add_to_role_policy(sessions_access(table))
+        runtime.add_to_role_policy(keys_access(keys))
         runtime.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
@@ -109,9 +172,11 @@ class AgentCoreStack(Stack):
                 NagPackSuppression(
                     id="AwsSolutions-IAM5",
                     reason=(
-                        "Scoped wildcards only: the sessions table index, the runtime's own log groups and "
-                        "X-Ray/ECR/Bedrock-AgentCore actions that have no resource-level permissions, and the Bedrock "
-                        "foundation model in any Region a US cross-Region inference profile may route to."
+                        "The statements of the AgentCore direct deploy execution role page: the runtime's own "
+                        "log groups and streams, DescribeLogGroups on log-group:*, X-Ray and CloudWatch "
+                        "PutMetricData (no resource-level permissions; the metric is limited by namespace), the "
+                        "code asset read that CDK grants, and the Bedrock foundation model in any Region a US "
+                        "cross-Region inference profile may route to."
                     ),
                 ),
                 NagPackSuppression(

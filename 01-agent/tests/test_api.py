@@ -20,11 +20,6 @@ async def test_models_lists_the_allowlist_without_credentials(fakes, monkeypatch
     assert "x" * 24 not in str(out)
 
 
-async def test_agent_describes_a_mode(fakes):
-    (out,) = await events({"action": "agent", "mode": "builder"})
-    assert out["type"] == "agent" and [s["name"] for s in out["skills"]] == ["budget-check", "trip-itinerary"]
-
-
 @pytest.mark.parametrize(
     ("body", "fragment"),
     [

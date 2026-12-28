@@ -134,7 +134,8 @@ async def run_mode(send, mode: str, chain: list[str]) -> list[str]:
             failures.append(f"{tag}: no model_switched event with more messages kept")
         else:
             kept = r["switch"]["messages_kept"]
-        if not re.search(r"ORCA[\s\-_]*731", r["text"], re.IGNORECASE):
+        # Any dash: models also write U+2010-U+2015 and U+2212 (gpt-oss-120b wrote "ORCA\u2011731").
+        if not re.search(r"ORCA[\s\-_\u2010-\u2015\u2212]*731", r["text"], re.IGNORECASE):
             failures.append(f"{tag}: codeword lost")
         if turn == 2 and tool_numbers and not tool_numbers & set(re.findall(r"\d+(?:\.\d+)?", r["text"])):
             failures.append(f"{tag}: did not recall the earlier tool result")
@@ -157,13 +158,15 @@ async def main() -> int:
     if args.url:
         send = _http(args.url)
     else:
-        from model_swap.secrets import load_env
+        from dotenv import load_dotenv
         from model_swap.telemetry import setup_tracing
 
-        load_env()
+        load_dotenv()
         setup_tracing()
-        os.environ.setdefault("MEMORY_STORE", "none")
         os.environ.setdefault("BEDROCK_ENABLED", "true")
+        os.environ.setdefault(
+            "MEMORY_STORE", "none"
+        )  # this script proves the conversation, not long-term memory
         send = _local
     failures = []
     for mode in args.modes.split(","):

@@ -1,8 +1,8 @@
 """The agent process that runs INSIDE Strands Box.
 
-``box_runner.py`` (outside Box) starts ``box run`` with this file as the workload and the request body
-as its only argument. It runs ``model_swap.api.handle`` and prints one ``EVENT <json>`` line per wire
-event on stdout; the runner turns those lines into the SSE stream of docs/API.md.
+``box_runner.py`` (outside Box) starts ``box run`` with this file as the workload and writes the request body
+and the authenticated user id to ``REQUEST_FILE`` (in the workload's TMPDIR), not to argv. It runs ``model_swap.api.handle`` and prints one
+``EVENT <json>`` line per wire event on stdout; the runner turns those lines into the SSE stream of docs/API.md.
 
 Nothing here holds a credential: the environment carries placeholders, and Box's egress gateway puts
 the real key, or the AWS signature, on each permitted request.
@@ -10,6 +10,7 @@ the real key, or the AWS signature, on each permitted request.
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from model_swap import api, secrets, telemetry
 
 
-async def main(body: object) -> None:
-    async for event in api.handle(body):
+async def main(body: object, user_id: str) -> None:
+    async for event in api.handle(body, user_id):
         print("EVENT " + json.dumps(event), flush=True)
     from opentelemetry import trace
 
@@ -32,8 +33,5 @@ async def main(body: object) -> None:
 if __name__ == "__main__":
     secrets.install_log_redaction()
     telemetry.setup_tracing()  # Box sets OTEL_EXPORTER_OTLP_ENDPOINT to its own receiver
-    try:
-        request = json.loads(sys.argv[1])
-    except (IndexError, ValueError):
-        request = None
-    asyncio.run(main(request))
+    request = json.loads(Path(os.environ["REQUEST_FILE"]).read_text())
+    asyncio.run(main(request["body"], request["user_id"]))

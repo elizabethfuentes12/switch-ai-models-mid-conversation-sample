@@ -35,7 +35,7 @@ def test_missing_credential_is_unavailable_not_a_crash():
 
 
 def test_placeholder_key_counts_as_unset(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-REPLACE_ME")
+    monkeypatch.setenv("OPENAI_API_KEY", "REPLACE_ME")
     assert get_secret("OPENAI_API_KEY") is None
 
 
@@ -69,12 +69,36 @@ def test_unknown_backend_fails_with_the_supported_list(monkeypatch, var, value):
         state.session_backend() if var == "SESSION_STORE" else state.memory_backend()
 
 
-@pytest.mark.parametrize("backend,missing", [("s3", "STATE_S3_BUCKET"), ("dynamodb", "STATE_DYNAMODB_TABLE")])
-def test_aws_backend_without_settings_names_the_missing_variable(monkeypatch, backend, missing):
-    monkeypatch.setenv("SESSION_STORE", backend)
-    with pytest.raises(state.BackendConfigError, match=missing):
-        state.session_manager("s1")
+def test_aws_backend_without_settings_names_the_missing_variable(monkeypatch):
+    monkeypatch.setenv("SESSION_STORE", "dynamodb")
+    with pytest.raises(state.BackendConfigError, match="STATE_DYNAMODB_TABLE"):
+        state.session_manager("u1", "s1")
 
 
-def test_describe_labels_the_default_as_ephemeral():
-    assert state.describe()["session"] == {"backend": "memory", "ephemeral": True}
+async def test_user_choice_serves_the_named_candidate_and_declines_after_a_failure(fakes):
+    from model_swap.registry import RoutingCandidate, UserChoice
+    from strands.models import RoutingContext
+
+    a = RoutingCandidate(registry.build_model("openai/gpt-6-luna"), name="openai/gpt-6-luna")
+    b = RoutingCandidate(registry.build_model("ollama/qwen3:4b"), name="ollama/qwen3:4b")
+
+    def context(attempts, model):
+        return RoutingContext(
+            candidates=[a, b],
+            messages=[],
+            tool_specs=None,
+            system_prompt=None,
+            invocation_state={registry.INVOCATION_KEY: model},
+            attempts=attempts,
+        )
+
+    strategy = UserChoice()
+    assert await strategy.select(context([], "ollama/qwen3:4b")) is b
+    assert await strategy.select(context([object()], "ollama/qwen3:4b")) is None
+    with pytest.raises(registry.ModelUnavailable):
+        await strategy.select(context([], "bedrock/x"))
+
+
+def test_router_puts_local_models_first(fakes):
+    router = registry.build_router()
+    assert router.candidates[0].name == "ollama/qwen3:4b"

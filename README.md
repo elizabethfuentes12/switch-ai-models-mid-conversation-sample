@@ -1,39 +1,146 @@
-# Switch the Model, Keep the Context: One Strands Agent on Any Infrastructure
+# Switch Models Mid-Conversation Without Losing Context: Strands Agents
 
-Work in progress. The implementation plan and phase order are in [PLAN.md](./PLAN.md).
+Switching an AI agent from one model provider to another usually means a new session and a lost conversation. This sample runs one [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent whose `ModelRouter` takes the model you pick on every turn, so OpenAI, Anthropic, Amazon Bedrock and Ollama answer the same conversation on your laptop, on AWS Lambda, on Amazon Bedrock AgentCore Runtime and on AWS Lambda MicroVMs.
 
-Docs: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) (design and justification), [docs/TOOLS-AND-SKILLS.md](./docs/TOOLS-AND-SKILLS.md) (what a tool or skill pack gives the model, how to add your own, how it reaches each runtime).
+> Code in this repository is provided "as is", and is not officially supported by Amazon.
 
-> ⚠ This is a demo, not production code. It is provided "as is" and is not officially
-> supported by Amazon.
+This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda. It uses Strands Agents; the same pattern (one conversation history, a model chosen per request) carries over to other agent frameworks.
+
+![One Strands agent in the middle receives requests from four hosts (a laptop with FastAPI, AWS Lambda behind Amazon API Gateway, Amazon Bedrock AgentCore Runtime with Strands Box, and AWS Lambda MicroVMs with Ollama inside) and calls four model providers (OpenAI, Anthropic, Amazon Bedrock and Ollama); the conversation of each user is stored in Amazon DynamoDB, a file or memory](images/architecture.png)
+
+Editable source: [`images/architecture.drawio`](images/architecture.drawio), generated with `python3 images/diagrams.py`.
+
+## Projects
+
+| Project | What it is | Stack |
+|---|---|---|
+| [01-agent](./01-agent/) | The agent: model registry and router, three modes, the pack (tools, skills, MCP servers), sessions per user, the request contract, tests | ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white) ![Strands Agents](https://img.shields.io/badge/Strands_Agents-harness-006E34) |
+| [02-web](./02-web/) | Static web UI with no build step: chat, model picker, switch divider, tokens and cost per model, sign-in with Amazon Cognito | ![JavaScript](https://img.shields.io/badge/JavaScript-no_build-F7DF1E?logo=javascript&logoColor=black) ![Amazon Cognito](https://img.shields.io/badge/Amazon_Cognito-OIDC-DD344C) |
+| [03-open-source](./03-open-source/) | Open-source track: one AWS Lambda MicroVM per user with FastAPI, the agent and Ollama inside, deployed with OpenTofu | ![OpenTofu](https://img.shields.io/badge/OpenTofu-IaC-FFDA18?logo=opentofu&logoColor=black) ![Ollama](https://img.shields.io/badge/Ollama-open_weights-000000?logo=ollama) ![AWS Lambda MicroVMs](https://img.shields.io/badge/AWS_Lambda-MicroVMs-ED7100) |
+| [04-aws](./04-aws/) | AWS track with AWS CDK (Cloud Development Kit): Amazon API Gateway + AWS Lambda, and Amazon Bedrock AgentCore Runtime with Strands Box | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
+| [05-evals](./05-evals/) | Evidence of every real run, dated | ![Evidence](https://img.shields.io/badge/runs-dated-545B64) |
+
+Design and the reason for each file: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The request contract every deployment serves: [docs/API.md](docs/API.md). What the model receives in each mode and how to add a tool or a skill: [docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md).
 
 ## What does switching the model look like?
 
-Each GIF is one real conversation with the coding assistant, recorded against real providers with
-[`02-web/demo/record_demo.py`](./02-web/demo/record_demo.py). A small project is already under way
-when the clip starts; then two more turns go to two other models, and each one builds on what an
-earlier model said or did. No prompt names a skill or a tool: the agent picks them from the task.
-Watch the pink divider (how many messages the new model receives) and the per-model token and cost
-totals on the right.
+Each GIF is one real conversation with the coding assistant, recorded against real providers with [`02-web/demo/record_demo.py`](./02-web/demo/record_demo.py). A small project is under way when the clip starts; then two more turns go to two other models, and each one builds on what an earlier model said or did. No prompt names a skill or a tool: the agent picks them from the task. The pink divider shows how many messages the new model receives, and the panel on the right shows tokens and cost per model.
 
-**Toolbox mode (tools).** An invoice-stats API in Python. GPT-6 Luna checked Eli's helper with the
-`check_python_syntax` tool; Claude Haiku fixes it so an empty list returns 0.0 and adds a pytest
-test; a local Qwen3 4B on Ollama recalls what was wrong with the first version. Ollama's tokens are
-hidden: it runs on your hardware, with no per-token price.
+**Toolbox mode (tools).** GPT-6 Luna checked a Python helper with the `check_python_syntax` tool; Claude Haiku fixes it so an empty list returns 0.0 and adds a pytest test; a local Qwen3 4B on Ollama recalls what was wrong with the first version. Ollama's tokens are hidden because it runs on your hardware, with no per-token price.
 
-![Toolbox mode: OpenAI, then Claude, then Qwen3 on Ollama in one conversation](./images/demo/demo-toolbox.gif)
+![Toolbox mode: OpenAI, then Claude, then Qwen3 on Ollama answer turns of one conversation about a Python helper](./images/demo/demo-toolbox.gif)
 
-**Builder mode (skills).** The same helper, now headed for AWS Lambda. Claude Haiku reviewed it;
-GPT-6.2 Sol writes the Lambda handler around the fixed function; asked whether a 20-minute batch
-fits in one invocation, Amazon Nova 2 Lite checks the current Lambda limits in the AWS
-documentation on its own (AWS Knowledge MCP server) and proposes options.
+**Builder mode (skills).** Claude Haiku reviewed the helper; GPT-6.2 Sol writes the Lambda handler around it; asked whether a 20-minute batch fits in one invocation, Amazon Nova 2 Lite checks the Lambda limits in the AWS documentation through the AWS Knowledge MCP server.
 
-![Builder mode: Claude, then GPT-6.2 Sol, then Amazon Nova checking the AWS documentation](./images/demo/demo-builder.gif)
+![Builder mode: Claude, then GPT-6.2 Sol, then Amazon Nova checking the AWS documentation, in one conversation](./images/demo/demo-builder.gif)
 
-**SDK agent mode.** The same models and tools without the harness, on a Rust CLI that reads invoices
-from a CSV file. Nova wrote the function, GPT-6.2 Sol adds a test for an empty file, and Claude Haiku
-picks the CSV crate, adapts the function and corrects two mistakes in the earlier code.
+**SDK agent mode.** The same models and tools without the harness, on a Rust CLI that reads invoices from a CSV file.
 
-![SDK agent mode: Amazon Nova, then GPT-6.2 Sol, then Claude on one Rust project](./images/demo/demo-sdk.gif)
+![SDK agent mode: Amazon Nova, then GPT-6.2 Sol, then Claude work on one Rust project](./images/demo/demo-sdk.gif)
 
-Waiting for a model is sped up in the clips; typing and finished answers play at normal speed.
+Waiting for a model is sped up in the clips; typing and finished answers play at normal speed. The clips were recorded on 2026-12-24.
+
+## How do I run it on my laptop?
+
+Prerequisites: Python 3.13, [uv](https://docs.astral.sh/uv/), an OpenAI and an Anthropic API key. AWS credentials with Amazon Bedrock access and a local [Ollama](https://ollama.com) are optional: models without a credential or host show as unavailable.
+
+```bash
+uv sync --extra dev --extra aws --extra server     # uv.lock pins every package
+.venv/bin/pytest                                   # offline tests with a fake model, no network
+printf 'OPENAI_API_KEY=...\nANTHROPIC_API_KEY=...\n' > .env
+uv run uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+```
+
+Open http://127.0.0.1:8080, pick a model, send a message, pick another model and ask about the first answer.
+
+## How does the model switch work?
+
+The agent's model is a `ModelRouter` whose candidates are the allowlisted models that have a credential. Each turn names the model in `invocation_state`, and a small routing strategy serves exactly that one. The conversation stays on the agent, so the next model receives the whole history ([model routing guide](https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)).
+
+```python
+class UserChoice:
+    async def select(self, context: RoutingContext, **kwargs: Any) -> RoutingCandidate | None:
+        if context.attempts:
+            return None  # a failed call is not routed to another provider
+        name = context.invocation_state.get(INVOCATION_KEY)  # "model_spec"
+        for candidate in context.candidates:
+            if candidate.name == name:
+                return candidate
+        raise ModelUnavailable(f"{name!r} is not available here")
+```
+
+The key is `model_spec`, not `model`: the SDK's tool executor writes `agent.model` into `invocation_state["model"]` before each tool call. Details in [01-agent](./01-agent/).
+
+## Which deployment should I pick?
+
+| Deployment | Folder | Sign-in | Streams | Open-weights model | Good for |
+|---|---|---|---|---|---|
+| Laptop (FastAPI) | [03-open-source/server](./03-open-source/server/) | none (local) | yes (SSE) | Ollama on your machine | trying the sample |
+| Amazon API Gateway + AWS Lambda | [04-aws/02-lambda](./04-aws/02-lambda/) | Amazon Cognito, access token | no: one JSON answer, 29 s limit | none | short turns, pay per request |
+| Amazon Bedrock AgentCore Runtime | [04-aws/03-agentcore](./04-aws/03-agentcore/) | Amazon Cognito, JWT authorizer | yes (SSE) | none | long turns, file and shell tools inside Strands Box |
+| AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
+
+## How is access secured?
+
+| Deployment | Who can call it | Isolation between users |
+|---|---|---|
+| AWS Lambda | Amazon API Gateway with a Cognito authorizer; the function has no function URL and only API Gateway may invoke it | conversations stored under the user's Cognito `sub` |
+| AgentCore Runtime | JWT authorizer with the Cognito pool, allowed clients and scope | per-user storage, and each turn runs inside Strands Box with the provider keys outside the box |
+| Lambda MicroVMs | broker behind Amazon API Gateway with a Cognito JWT authorizer; the MicroVM accepts only its owner's 30-minute token for port 8080 | one MicroVM per user |
+
+No deployment accepts self sign-up; an administrator creates every user. Provider keys live in AWS Secrets Manager and never reach the browser, the logs or the traces. The last checks of this are in [05-evals/runs/2026-12-27-all-tracks.md](05-evals/runs/2026-12-27-all-tracks.md).
+
+## What was verified?
+
+On 2026-12-27, with real models (evidence in [05-evals](./05-evals/)):
+
+- `pytest`: 68 tests pass offline.
+- Laptop, AWS Lambda and AgentCore Runtime: `live_swap.py` keeps the context across OpenAI, Anthropic, Amazon Bedrock Nova 2 Lite and gpt-oss-120b in the three modes.
+- Lambda MicroVMs: seven access checks pass, and OpenAI, then Anthropic, then Ollama inside the MicroVM answer one conversation.
+- Every deployment answers 401 without credentials; 22,495 log events held no credential.
+
+Not verified yet: browser sign-in with the current UI, and Strands Box on macOS.
+
+## Troubleshooting
+
+| Symptom | Resolution |
+|---|---|
+| A model shows as unavailable | Its credential or host is missing: set `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, `BEDROCK_ENABLED=true` with AWS credentials, or start Ollama on `127.0.0.1:11434` with `qwen3:4b` |
+| `<model> failed (<ExceptionType>)` in the chat | The provider returned an error; the details are in the server log, never in the browser |
+| A turn ends with `cancelled` | The turn passed `TURN_DEADLINE_SECONDS` (25 s on Lambda); use AgentCore or the MicroVMs for long turns |
+| Ollama forgets the start of the conversation | Its default window is 4k tokens; the sample sets `num_ctx` to 16384 (`OLLAMA_NUM_CTX`) |
+
+## FAQ
+
+**Does the second model really see the first model's messages?** Yes. The history lives on the agent, and the offline tests check that the next model receives the earlier turns (`01-agent/tests/test_runner.py`).
+
+**Can I add another provider?** The registry builds four providers that were tested for real. A new one needs a builder in `01-agent/model_swap/registry.py`, an entry in `models.json` and a real `live_swap.py` run.
+
+**Why is Amazon Bedrock gpt-oss-120b labeled "managed"?** It has open weights, but Amazon Bedrock runs it. "Open source model" in this sample means open weights on infrastructure you control, such as Ollama.
+
+**Can I change the agent's tools or skills without code?** Yes. Add a `.py` file with `@tool` functions, a folder with a `SKILL.md`, or a server in `mcp.json` to the pack ([docs/TOOLS-AND-SKILLS.md](docs/TOOLS-AND-SKILLS.md)).
+
+## References
+
+- [Strands Agents harness](https://strandsagents.com/docs/user-guide/harness/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and [model routing](https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
+- [Deploy Strands Agents to AWS Lambda](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and [to Amazon Bedrock AgentCore](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_bedrock_agentcore/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
+- [Amazon Bedrock AgentCore Developer Guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
+- [AWS Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)
+
+---
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING](CONTRIBUTING.md) for more information.
+
+---
+
+## Security
+
+If you discover a potential security issue in this project, notify AWS/Amazon Security via the [vulnerability reporting page](http://aws.amazon.com/security/vulnerability-reporting/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Please do **not** create a public GitHub issue.
+
+---
+
+## License
+
+This library is licensed under the MIT-0 License. See the [LICENSE](LICENSE) file for details.

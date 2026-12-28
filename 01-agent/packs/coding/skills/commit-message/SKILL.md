@@ -5,18 +5,6 @@ description: "Write a commit message or pull request description from a diff or 
 
 # Commit message
 
-Conventional Commits, unless the repository uses another style:
+Follow the repository's style; if it has none, use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>): <imperative summary, at most 72 characters>`, a body that says why, and a `BREAKING CHANGE:` footer when needed.
 
-```
-<type>(<optional scope>): <imperative summary, at most 72 characters>
-
-<why the change was needed, then what changed, wrapped at 72 columns>
-
-<footer: issue references, BREAKING CHANGE: ...>
-```
-
-- `type` is one of feat, fix, docs, test, refactor, perf, build, ci, chore.
-- The summary says what the commit does ("Add retry to upload"), not what you did ("Added").
-- The body explains why; the diff already shows how.
-- One logical change per commit; if the diff mixes several, say so and propose a split.
-- Never include secrets, tokens, internal hostnames or account ids.
+Never include secrets, tokens, internal hostnames or account ids.

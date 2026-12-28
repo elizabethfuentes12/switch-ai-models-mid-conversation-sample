@@ -806,7 +806,6 @@ name = "model-swap"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "python-dotenv" },
     { name = "strands-agents", extra = ["cost-estimator", "otel"] },
     { name = "strands-harness", extra = ["anthropic", "ollama", "openai"] },
 ]
@@ -814,13 +813,14 @@ dependencies = [
 [package.optional-dependencies]
 aws = [
     { name = "bedrock-agentcore", extra = ["strands-agents"] },
-    { name = "boto3" },
+    { name = "pyjwt" },
     { name = "strands-dynamodb-storage" },
 ]
 dev = [
     { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "python-dotenv" },
     { name = "ruff" },
 ]
 server = [
@@ -831,12 +831,12 @@ server = [
 [package.metadata]
 requires-dist = [
     { name = "bedrock-agentcore", extras = ["strands-agents"], marker = "extra == 'aws'", specifier = "==1.30.0" },
-    { name = "boto3", marker = "extra == 'aws'", specifier = "==1.45.8" },
     { name = "fastapi", marker = "extra == 'server'", specifier = "==0.168.4" },
     { name = "httpx", marker = "extra == 'dev'", specifier = "==0.29.0" },
+    { name = "pyjwt", marker = "extra == 'aws'", specifier = "==2.15.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.2.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = "==1.5.0" },
-    { name = "python-dotenv", specifier = "==1.2.4" },
+    { name = "python-dotenv", marker = "extra == 'dev'", specifier = "==1.2.4" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.8" },
     { name = "strands-agents", extras = ["otel", "cost-estimator"], specifier = "==1.71.0" },
     { name = "strands-dynamodb-storage", marker = "extra == 'aws'", specifier = "==0.3.0" },

@@ -1,0 +1,467 @@
+"""Build the architecture diagrams of every app as draw.io files and export them to PNG.
+
+    python3 images/diagrams.py            # writes <app>/images/architecture.drawio and .png
+
+AWS services use the official AWS4 icons of draw.io (shape=mxgraph.aws4.resourceIcon). Other products use
+their logos from images/logos/ (Simple Icons, CC0; OpenAI from @lobehub/icons, MIT; the Strands frog from
+strandsagents.com, Apache-2.0), embedded in each file so a diagram opens without network access.
+Export needs the draw.io desktop app (DRAWIO, default /Applications/draw.io.app/Contents/MacOS/draw.io).
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import subprocess
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parents[1]
+LOGOS = ROOT / "images" / "logos"
+DRAWIO = os.environ.get("DRAWIO", "/Applications/draw.io.app/Contents/MacOS/draw.io")
+
+# AWS4 category colours (draw.io AWS template).
+COMPUTE, AI, INTEGRATION, DATABASE, STORAGE, SECURITY, NETWORK, MANAGEMENT = (
+    "#ED7100",
+    "#01A88D",
+    "#E7157B",
+    "#C925D1",
+    "#7AA116",
+    "#DD344C",
+    "#8C4FFF",
+    "#E7157B",
+)
+# One colour per kind of flow (legend in every diagram).
+REQUEST, MODEL, STATE, AUTH = "#009900", "#FF8000", "#0066CC", "#8C4FFF"
+
+ICON = (
+    "sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor={color};strokeColor=#ffffff;dashed=0;"
+    "verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;"
+    "shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.{icon};"
+)
+USER = (
+    "sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#232F3D;strokeColor=none;"
+    "dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;"
+    "aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.user;"
+)
+IMAGE = (
+    "shape=image;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;"
+    "fontColor=#232F3E;aspect=fixed;imageAspect=0;image={uri};"
+)
+GROUP = (
+    "rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor={color};strokeWidth=2;dashed=1;fontSize=13;"
+    "fontStyle=1;fontColor={color};verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;arcSize=4;"
+)
+REGION = (
+    "points=[[0,0],[0.25,0],[0.5,0],[0.75,0],[1,0],[1,0.25],[1,0.5],[1,0.75],[1,1],[0.75,1],[0.5,1],[0.25,1],"
+    "[0,1],[0,0.75],[0,0.5],[0,0.25]];outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=12;"
+    "fontStyle=0;container=0;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;"
+    "grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;"
+    "spacingLeft=30;fontColor=#232F3E;dashed=0;"
+)
+BOX = (
+    "rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F7FA;strokeColor=#545B64;fontColor=#232F3E;fontSize=12;"
+    "align=center;verticalAlign=middle;arcSize=8;"
+)
+EDGE = (
+    "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;flowAnimation=1;"
+    "strokeWidth=2;strokeColor={color};endArrow=open;endFill=0;{extra}"
+)
+TEXT = "text;html=1;strokeColor=none;fillColor=#ffffff;align=center;verticalAlign=middle;fontSize=11;fontColor=#545B64;"
+
+
+def logo(name: str) -> str:
+    data = base64.b64encode((LOGOS / f"{name}.svg").read_bytes()).decode()
+    return f"data:image/svg+xml,{data}"
+
+
+class Diagram:
+    def __init__(self, name: str) -> None:
+        self.name, self.cells, self._n = name, [], 0
+
+    def _id(self) -> str:
+        self._n += 1
+        return f"c{self._n}"
+
+    def _vertex(self, value: str, style: str, x: float, y: float, w: float, h: float) -> str:
+        cid = self._id()
+        self.cells.append(
+            f'<mxCell id="{cid}" value="{escape(value, {chr(34): "&quot;"})}" style="{style}" vertex="1" parent="1">'
+            f'<mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>'
+        )
+        return cid
+
+    def aws(self, label: str, icon: str, color: str, x: float, y: float) -> str:
+        return self._vertex(label, ICON.format(color=color, icon=icon), x, y, 60, 60)
+
+    def brand(self, label: str, name: str, x: float, y: float, size: float = 60) -> str:
+        return self._vertex(label, IMAGE.format(uri=logo(name)), x, y, size, size)
+
+    def user(self, label: str, x: float, y: float) -> str:
+        return self._vertex(label, USER, x, y, 60, 60)
+
+    def group(
+        self, label: str, color: str, x: float, y: float, w: float, h: float, bottom: bool = False
+    ) -> str:
+        style = GROUP.format(color=color) + (
+            "verticalAlign=bottom;spacingBottom=6;align=right;spacingRight=12;" if bottom else ""
+        )
+        return self._vertex(label, style, x, y, w, h)
+
+    def region(self, label: str, x: float, y: float, w: float, h: float) -> str:
+        return self._vertex(label, REGION, x, y, w, h)
+
+    def box(self, label: str, x: float, y: float, w: float, h: float) -> str:
+        return self._vertex(label, BOX, x, y, w, h)
+
+    def note(self, label: str, x: float, y: float, w: float = 150, h: float = 20) -> str:
+        return self._vertex(label, TEXT, x, y, w, h)
+
+    def edge(
+        self,
+        a: str,
+        b: str,
+        color: str,
+        points: list[tuple[float, float]] | None = None,
+        both: bool = False,
+        exit_: str = "",
+        entry: str = "",
+    ) -> None:
+        extra = ("startArrow=open;startFill=0;" if both else "") + exit_ + entry
+        pts = "".join(f'<mxPoint x="{x}" y="{y}"/>' for x, y in points or [])
+        geo = f'<mxGeometry relative="1" as="geometry"><Array as="points">{pts}</Array></mxGeometry>'
+        self.cells.append(
+            f'<mxCell id="{self._id()}" style="{EDGE.format(color=color, extra=extra)}" edge="1" parent="1" '
+            f'source="{a}" target="{b}">{geo}</mxCell>'
+        )
+
+    def legend(self, x: float, y: float, items: list[tuple[str, str]]) -> None:
+        self._vertex(
+            "Flows",
+            "text;html=1;strokeColor=none;fillColor=none;fontSize=13;fontStyle=1;align=left;",
+            x,
+            y,
+            60,
+            20,
+        )
+        for i, (color, label) in enumerate(items):
+            lx = x + 70 + i * 190
+            self.cells.append(
+                f'<mxCell id="{self._id()}" style="{EDGE.format(color=color, extra="endArrow=none;")}" edge="1" '
+                f'parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="{lx}" y="{y + 10}" as="sourcePoint"/>'
+                f'<mxPoint x="{lx + 40}" y="{y + 10}" as="targetPoint"/></mxGeometry></mxCell>'
+            )
+            self._vertex(
+                label,
+                "text;html=1;strokeColor=none;fillColor=none;fontSize=12;align=left;",
+                lx + 46,
+                y,
+                140,
+                20,
+            )
+
+    def write(self, folder: Path) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "architecture.drawio"
+        body = "".join(self.cells)
+        path.write_text(
+            f'<mxfile host="app.diagrams.net"><diagram name="{escape(self.name)}" id="{self.name}">'
+            '<mxGraphModel grid="0" page="0" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+            f"{body}</root></mxGraphModel></diagram></mxfile>\n"
+        )
+        png = path.with_suffix(".png")
+        subprocess.run(
+            [
+                DRAWIO,
+                "--export",
+                "--format",
+                "png",
+                "--scale",
+                "2",
+                "--border",
+                "16",
+                "--output",
+                str(png),
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return png
+
+
+LEGEND = [
+    (REQUEST, "Request and answer"),
+    (MODEL, "Model call"),
+    (STATE, "Conversation and state"),
+    (AUTH, "Sign-in"),
+]
+
+
+def overview() -> Diagram:
+    """The thesis: one agent, four hosts, four model providers, one conversation."""
+    d = Diagram("overview")
+    rows = [60, 200, 340, 480]  # icon tops; centres at +30, labels below
+    you = d.user("You<div>(browser or script)</div>", 0, 300)
+    d.group("Where the agent runs", "#147EBA", 100, 10, 340, 600)
+    hosts = [
+        d.brand("Laptop<div>FastAPI + uvicorn</div>", "fastapi", 240, rows[0]),
+        d.aws("AWS Lambda<div>behind Amazon API Gateway</div>", "lambda", COMPUTE, 240, rows[1]),
+        d.aws(
+            "Amazon Bedrock AgentCore<div>Runtime + Strands Box</div>", "bedrock_agentcore", AI, 240, rows[2]
+        ),
+        d.aws("AWS Lambda MicroVMs<div>one per user, Ollama inside</div>", "lambda", COMPUTE, 240, rows[3]),
+    ]
+    box = d.box("", 500, 10, 260, 600)
+    d.brand(
+        "One Strands Agents harness agent<div>(01-agent)</div><div>ModelRouter: you pick the</div><div>model on every turn</div>",
+        "strands",
+        600,
+        210,
+        60,
+    )
+    d.group("Model providers", "#FF8000", 820, 10, 300, 600)
+    models = [
+        d.brand("OpenAI", "openai", 940, rows[0]),
+        d.brand("Anthropic", "anthropic", 940, rows[1]),
+        d.aws("Amazon Bedrock<div>Nova, gpt-oss-120b</div>", "bedrock", AI, 940, rows[2]),
+        d.brand("Ollama<div>open weights you host</div>", "ollama", 940, rows[3]),
+    ]
+    store = d.aws(
+        "The conversation, per user<div>Amazon DynamoDB, a file or memory</div>",
+        "dynamodb",
+        DATABASE,
+        600,
+        670,
+    )
+    for h, y in zip(hosts, rows):
+        d.edge(you, h, REQUEST, points=[(150, 330), (150, y + 30)], entry="entryX=0;entryY=0.5;")
+        d.edge(
+            h, box, REQUEST, exit_="exitX=1;exitY=0.5;", entry=f"entryX=0;entryY={(y + 30 - 10) / 600:.4f};"
+        )
+    for m, y in zip(models, rows):
+        d.edge(box, m, MODEL, exit_=f"exitX=1;exitY={(y + 30 - 10) / 600:.4f};", entry="entryX=0;entryY=0.5;")
+    d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.legend(100, 790, LEGEND[:3])
+    return d
+
+
+def agent() -> Diagram:
+    """Inside 01-agent: adapter -> api.handle -> run_turn -> harness agent -> router -> provider."""
+    d = Diagram("agent")
+    ad = d.box("Adapter<div>FastAPI, Lambda handler</div><div>or AgentCore entrypoint</div>", 0, 190, 160, 80)
+    api = d.box("api.handle(body, user_id)<div>the request contract</div>", 210, 195, 180, 70)
+    run = d.box(
+        "runner.run_turn<div>input checks, limits, deadline,</div><div>redaction, wire events</div>",
+        440,
+        185,
+        200,
+        90,
+    )
+    d.group("Strands Agents harness agent (create_harness)", "#006E34", 690, 40, 300, 440)
+    d.brand("", "strands", 810, 75, 60)
+    rt = d.box(
+        "ModelRouter + UserChoice<div>serves invocation_state[&quot;model_spec&quot;]</div>",
+        710,
+        200,
+        260,
+        60,
+    )
+    d.note("The pack (packs/&lt;name&gt;/)", 760, 300, 160)
+    d.brand("@tool<div>functions</div>", "python", 720, 340, 44)
+    d.brand("Skills<div>SKILL.md</div>", "markdown", 818, 340, 44)
+    d.brand("MCP servers<div>mcp.json</div>", "modelcontextprotocol", 916, 340, 44)
+    d.group("Candidates from the allowlist (models.json)", "#FF8000", 1030, 40, 300, 480)
+    rows = [80, 190, 300, 410]
+    cands = [
+        d.brand("OpenAIResponsesModel", "openai", 1150, rows[0]),
+        d.brand("AnthropicModel", "anthropic", 1150, rows[1]),
+        d.aws("BedrockModel", "bedrock", AI, 1150, rows[2]),
+        d.brand("OllamaModel (num_ctx 16384)", "ollama", 1150, rows[3]),
+    ]
+    st = d.aws(
+        "SnapshotSessionManager + storage<div>sessions/&lt;user&gt;/ and memory user-&lt;user&gt;</div><div>(memory, file or Amazon DynamoDB)</div>",
+        "dynamodb",
+        DATABASE,
+        510,
+        420,
+    )
+    d.edge(ad, api, REQUEST)
+    d.edge(api, run, REQUEST)
+    d.edge(run, rt, REQUEST)
+    for c, y in zip(cands, rows):
+        d.edge(
+            rt,
+            c,
+            MODEL,
+            points=[(1060, 230), (1060, y + 30)],
+            exit_="exitX=1;exitY=0.5;",
+            entry="entryX=0;entryY=0.5;",
+        )
+    d.edge(run, st, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
+    d.brand("Spans per model call<div>OpenTelemetry (OTLP)</div>", "opentelemetry", 230, 420, 50)
+    d.legend(0, 600, LEGEND[:3])
+    return d
+
+
+def web() -> Diagram:
+    """02-web: the static page, Cognito sign-in and the three back ends it can call."""
+    d = Diagram("web")
+    u = d.brand(
+        "The page in your browser<div>HTML, CSS, JavaScript</div><div>(no build step)</div>",
+        "javascript",
+        0,
+        170,
+        60,
+    )
+    d.region("AWS Cloud", 110, 0, 820, 620)
+    cf = d.aws("Amazon CloudFront", "cloudfront", NETWORK, 220, 60)
+    s3 = d.aws(
+        "Amazon S3<div>index.html, app.js,</div><div>style.css, config.json</div>", "s3", STORAGE, 440, 60
+    )
+    cg = d.aws("Amazon Cognito<div>managed login (code + PKCE)</div>", "cognito", SECURITY, 220, 250)
+    d.group("The back end that config.json names (Bearer access token)", "#147EBA", 180, 400, 720, 200)
+    backs = [
+        d.aws("Amazon API Gateway<div>+ AWS Lambda</div>", "api_gateway", INTEGRATION, 260, 470),
+        d.aws("Amazon Bedrock<div>AgentCore Runtime</div>", "bedrock_agentcore", AI, 500, 470),
+        d.aws("AWS Lambda MicroVMs<div>endpoint + token from the broker</div>", "lambda", COMPUTE, 740, 470),
+    ]
+    d.edge(u, cf, REQUEST, points=[(150, 200), (150, 90)], entry="entryX=0;entryY=0.5;")
+    d.edge(cf, s3, REQUEST)
+    d.edge(u, cg, AUTH, points=[(150, 200), (150, 280)], entry="entryX=0;entryY=0.5;")
+    for b, x in zip(backs, (290, 530, 770)):
+        d.edge(u, b, REQUEST, points=[(150, 200), (150, 440), (x, 440)], entry="entryX=0.5;entryY=0;")
+    d.legend(110, 650, [LEGEND[0], LEGEND[3]])
+    return d
+
+
+def open_source() -> Diagram:
+    """03-open-source: Lambda MicroVMs, one per user, sign-in with an emailed code."""
+    d = Diagram("open-source")
+    u = d.user("You", 0, 400)
+    d.region("AWS Cloud", 110, 0, 860, 860)
+    d.brand("Deployed with<div>OpenTofu</div>", "opentofu", 860, 40, 50)
+    cf = d.aws("Amazon CloudFront + Amazon S3<div>the page</div>", "cloudfront", NETWORK, 260, 60)
+    gw = d.aws("Amazon API Gateway<div>HTTP API, JWT authorizer</div>", "api_gateway", INTEGRATION, 260, 220)
+    bk = d.aws("AWS Lambda<div>broker</div>", "lambda", COMPUTE, 460, 220)
+    db = d.aws("Amazon DynamoDB<div>user to MicroVM</div>", "dynamodb", DATABASE, 700, 220)
+    vm = d.group(
+        "AWS Lambda MicroVM of one user (port 8080, token per port)",
+        "#ED7100",
+        230,
+        360,
+        620,
+        220,
+        bottom=True,
+    )
+    fa = d.brand("FastAPI<div>model_swap.api</div>", "fastapi", 280, 420, 60)
+    ag = d.brand("Strands harness agent", "strands", 480, 420, 60)
+    ol = d.brand("Ollama<div>qwen3:4b on loopback</div>", "ollama", 700, 420, 60)
+    sm = d.aws("AWS Secrets Manager<div>provider keys</div>", "secrets_manager", SECURITY, 280, 620)
+    cg = d.aws("Amazon Cognito<div>email code, no password</div>", "cognito", SECURITY, 260, 760)
+    ses = d.aws("Amazon SES<div>sends the code</div>", "simple_email_service", INTEGRATION, 500, 760)
+    oa = d.brand("OpenAI", "openai", 1020, 355, 60)
+    an = d.brand("Anthropic", "anthropic", 1020, 515, 60)
+    for target, y in ((cf, 90), (gw, 250), (fa, 450), (cg, 790)):
+        d.edge(
+            u,
+            target,
+            AUTH if target == cg else REQUEST,
+            points=[(160, 430), (160, y)],
+            entry="entryX=0;entryY=0.5;",
+        )
+    d.edge(gw, bk, REQUEST)
+    d.edge(bk, db, STATE, both=True)
+    d.edge(
+        bk,
+        vm,
+        REQUEST,
+        exit_="exitX=1;exitY=0.85;",
+        entry=f"entryX={(600 - 230) / 620:.4f};entryY=0;",
+        points=[(600, 271)],
+    )
+    d.note("RunMicrovm, then an auth token for you", 360, 328, 230)
+    d.edge(fa, ag, REQUEST)
+    d.edge(ag, ol, MODEL)
+    d.edge(ag, oa, MODEL, exit_="exitX=0.5;exitY=0;", entry="entryX=0;entryY=0.5;", points=[(510, 385)])
+    d.edge(
+        ag,
+        an,
+        MODEL,
+        exit_="exitX=1;exitY=0.9;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(610, 474), (610, 545)],
+    )
+    d.edge(
+        fa,
+        sm,
+        STATE,
+        exit_="exitX=0;exitY=0.5;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(255, 450), (255, 650)],
+    )
+    d.edge(cg, ses, AUTH)
+    d.legend(110, 890, LEGEND)
+    return d
+
+
+def aws() -> Diagram:
+    """04-aws: ModelSwapBase, ModelSwapLambda and ModelSwapAgentCore (AWS CDK)."""
+    d = Diagram("aws")
+    u = d.user("Browser or script", 0, 300)
+    d.region("AWS Cloud (AWS CDK)", 100, 0, 1120, 660)
+    d.group("01-base: ModelSwapBase", "#147EBA", 140, 40, 240, 580)
+    cf = d.aws("Amazon CloudFront<div>+ Amazon S3 (the UI)</div>", "cloudfront", NETWORK, 230, 80)
+    cg = d.aws("Amazon Cognito<div>user pool</div>", "cognito", SECURITY, 230, 280)
+    d.aws(
+        "AWS Secrets Manager<div>provider keys, read by</div><div>both agent stacks</div>",
+        "secrets_manager",
+        SECURITY,
+        230,
+        480,
+    )
+    d.group("02-lambda: ModelSwapLambda", "#8C4FFF", 420, 120, 380, 180)
+    gw = d.aws("Amazon API Gateway<div>REST, Cognito authorizer</div>", "api_gateway", INTEGRATION, 460, 200)
+    fn = d.aws("AWS Lambda<div>handler.py + agent</div>", "lambda", COMPUTE, 680, 200)
+    d.group("03-agentcore: ModelSwapAgentCore", "#01A88D", 420, 340, 380, 220)
+    rt = d.aws(
+        "Amazon Bedrock AgentCore Runtime<div>JWT authorizer, turn in Strands Box</div>",
+        "bedrock_agentcore",
+        AI,
+        580,
+        400,
+    )
+    d.group("Used by both agent stacks", "#C925D1", 880, 40, 300, 580)
+    db = d.aws("Amazon DynamoDB<div>sessions and memory, TTL 30 days</div>", "dynamodb", DATABASE, 1000, 80)
+    bd = d.aws("Amazon Bedrock<div>Nova 2 Lite, gpt-oss-120b</div>", "bedrock", AI, 1000, 280)
+    cw = d.aws("Amazon CloudWatch<div>logs and traces</div>", "cloudwatch_2", MANAGEMENT, 1000, 480)
+    oa = d.brand("OpenAI", "openai", 1270, 182, 60)
+    an = d.brand("Anthropic", "anthropic", 1270, 418, 60)
+    for target, y, flow in ((cf, 110, REQUEST), (cg, 310, AUTH), (gw, 230, REQUEST), (rt, 430, REQUEST)):
+        d.edge(u, target, flow, points=[(120, 330), (120, y)], entry="entryX=0;entryY=0.5;")
+    d.edge(gw, fn, REQUEST)
+    for src, x in ((fn, 835), (rt, 855)):
+        for dst, y in ((db, 110), (bd, 310), (cw, 510)):
+            d.edge(
+                src,
+                dst,
+                STATE if dst is not bd else MODEL,
+                exit_="exitX=1;exitY=0.5;",
+                entry="entryX=0;entryY=0.5;",
+                points=[(x, 230 if src is fn else 430), (x, y)],
+            )
+    d.edge(fn, oa, MODEL, exit_="exitX=1;exitY=0.2;", entry="entryX=0;entryY=0.5;")
+    d.edge(rt, an, MODEL, exit_="exitX=1;exitY=0.8;", entry="entryX=0;entryY=0.5;")
+    d.legend(100, 690, LEGEND)
+    return d
+
+
+if __name__ == "__main__":
+    for build, folder in [
+        (overview, ROOT / "images"),
+        (agent, ROOT / "01-agent" / "images"),
+        (web, ROOT / "02-web" / "images"),
+        (open_source, ROOT / "03-open-source" / "images"),
+        (aws, ROOT / "04-aws" / "images"),
+    ]:
+        print(build().write(folder))

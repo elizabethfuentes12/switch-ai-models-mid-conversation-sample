@@ -10,16 +10,26 @@ whose only memory is DynamoDB. It must answer the codeword.
 
 import json
 import os
+import subprocess
 import sys
 import urllib.parse
 import uuid
+from pathlib import Path
 
 import httpx
 from _stack import REGION, outputs
 
 arn = outputs("ModelSwapAgentCore")["RuntimeArn"]
 url = f"https://bedrock-agentcore.{REGION}.amazonaws.com/runtimes/{urllib.parse.quote(arn, safe='')}/invocations"
-token = os.environ.get("AGENT_TOKEN") or os.popen(f"{sys.executable} {os.path.dirname(__file__)}/get-token.py").read().strip()
+token = (
+    os.environ.get("AGENT_TOKEN")
+    or subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("get-token.py"))],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+)
 codeword = "KITE-" + uuid.uuid4().hex[:6].upper()
 conversation = f"acs-{uuid.uuid4().hex[:10]}"
 
@@ -42,7 +52,9 @@ def text(events: list[dict]) -> str:
 a, b = "runtime-session-" + uuid.uuid4().hex, "runtime-session-" + uuid.uuid4().hex
 first = turn(a, f"Remember this codeword: {codeword}. Reply with just OK.", "openai/gpt-6-luna")
 print("turn 1, runtime session A, openai/gpt-6-luna:", text(first).strip()[:60])
-second = turn(b, "What was the codeword I gave you? Reply with just the codeword.", "bedrock/us.amazon.nova-2-lite-v1:0")
+second = turn(
+    b, "What was the codeword I gave you? Reply with just the codeword.", "bedrock/us.amazon.nova-2-lite-v1:0"
+)
 switched = [e for e in second if e["type"] == "model_switched"]
 print("turn 2, runtime session B (new microVM), bedrock model:", text(second).strip()[:60])
 print("model_switched:", json.dumps(switched))

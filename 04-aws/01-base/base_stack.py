@@ -29,10 +29,17 @@ class BaseStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
         )
+        # Stricter than the managed SecurityHeadersPolicy (which sends X-Frame-Options SAMEORIGIN and a
+        # strict-origin-when-cross-origin referrer): frames are denied, no referrer is sent, and the CSP header
+        # carries frame-ancestors, which the page's <meta> CSP cannot
+        # (https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors).
         headers = cloudfront.ResponseHeadersPolicy(
             self,
             "SecurityHeaders",
             security_headers_behavior=cloudfront.ResponseSecurityHeadersBehavior(
+                content_security_policy=cloudfront.ResponseHeadersContentSecurityPolicy(
+                    content_security_policy="frame-ancestors 'none'", override=True
+                ),
                 strict_transport_security=cloudfront.ResponseHeadersStrictTransportSecurity(
                     access_control_max_age=Duration.days(365), include_subdomains=True, override=True
                 ),
@@ -64,12 +71,17 @@ class BaseStack(Stack):
             self_sign_up_enabled=False,
             sign_in_aliases=cognito.SignInAliases(username=True),
             password_policy=cognito.PasswordPolicy(
-                min_length=12, require_lowercase=True, require_uppercase=True, require_digits=True, require_symbols=True
+                min_length=12,
+                require_lowercase=True,
+                require_uppercase=True,
+                require_digits=True,
+                require_symbols=True,
             ),
             account_recovery=cognito.AccountRecovery.NONE,
             removal_policy=RemovalPolicy.DESTROY,
         )
-        # Unique domain prefix without the account id: the UUID part of the stack id.
+        # The Cognito domain prefix must be unique in the Region and CDK has no automatic one; the UUID part of
+        # the stack id makes it unique without putting the account id in a public URL.
         suffix = Fn.select(2, Fn.split("-", Fn.select(2, Fn.split("/", self.stack_id))))
         domain = pool.add_domain(
             "Domain", cognito_domain=cognito.CognitoDomainOptions(domain_prefix=f"model-swap-{suffix}")
@@ -87,8 +99,7 @@ class BaseStack(Stack):
                 callback_urls=[f"{ui_url}/"],
                 logout_urls=[f"{ui_url}/"],
             ),
-            access_token_validity=Duration.hours(1),
-            id_token_validity=Duration.hours(1),
+            # Access and ID tokens keep Cognito's default of one hour (CreateUserPoolClient API reference).
             refresh_token_validity=Duration.days(1),
             prevent_user_existence_errors=True,
         )
@@ -97,8 +108,6 @@ class BaseStack(Stack):
             "CliClient",
             generate_secret=False,
             auth_flows=cognito.AuthFlow(user_password=True),
-            access_token_validity=Duration.hours(1),
-            id_token_validity=Duration.hours(1),
             prevent_user_existence_errors=True,
         )
 
@@ -176,7 +185,8 @@ class BaseStack(Stack):
             distribution,
             [
                 NagPackSuppression(
-                    id="AwsSolutions-CFR1", reason="Public static sample UI; no geographic restriction wanted."
+                    id="AwsSolutions-CFR1",
+                    reason="Public static sample UI; no geographic restriction wanted.",
                 ),
                 NagPackSuppression(
                     id="AwsSolutions-CFR2",

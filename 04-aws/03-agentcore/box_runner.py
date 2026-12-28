@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
@@ -27,12 +28,16 @@ from typing import Any
 
 from model_swap.agent import pack_dir
 
+logger = logging.getLogger(__name__)
+
 APP = Path(__file__).resolve().parent
 BOX = APP / "box-core" / "box"
 WORK_ROOT = Path("/var/tmp/box-work")
 OPERATOR = 991  # AgentCore Runtime already runs the code as this non-root user (Box refuses root)
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-TIMEOUT_SECONDS = 280
+# The agent inside Box cancels its own turn at TURN_DEADLINE_SECONDS (a clean `cancelled` result); the process is
+# killed only if it is still running 10 s later.
+TIMEOUT_SECONDS = int(os.environ.get("TURN_DEADLINE_SECONDS", "270")) + 10
 
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 AWS_HOSTS = [f"bedrock-runtime.{REGION}.amazonaws.com", f"dynamodb.{REGION}.amazonaws.com"]
@@ -164,9 +169,22 @@ def box_config(root: Path, workspace: Path, scratch: list[Path], routes: list[st
         "AGENT_PACK_DIR": str(APP / "pack"),
         "AGENT_STATE_DIR": str(scratch[1]),
         "SESSION_STORE": "dynamodb",
-        "MEMORY_STORE": "none",
+        # Long-term memory follows the runtime's setting; the extractor model is a chat model the routes reach.
+        "MEMORY_STORE": os.environ.get("MEMORY_STORE", "none"),
+        **(
+            {"MEMORY_EXTRACTOR_MODEL": os.environ["MEMORY_EXTRACTOR_MODEL"]}
+            if "MEMORY_EXTRACTOR_MODEL" in os.environ
+            else {}
+        ),
         "BEDROCK_ENABLED": "true",
         "STATE_DYNAMODB_TABLE": os.environ["STATE_DYNAMODB_TABLE"],
+        # The request is a file, not an argument: argv is readable by any process of the microVM.
+        "REQUEST_FILE": str(scratch[1] / "request.json"),
+        **{
+            name: os.environ[name]
+            for name in ("TURN_DEADLINE_SECONDS", "AGENT_MAX_TURNS", "STATE_TTL_DAYS")
+            if name in os.environ
+        },
     }
     reads = sorted(
         {str(APP), str(scratch[1]), *library_dirs()}
@@ -242,31 +260,53 @@ def _own(path: Path) -> None:
         raise RuntimeError(f"expected the runtime to run as uid {OPERATOR}, found {os.getuid()}")
 
 
-def _workspace(session_id: object) -> Path:
-    """One folder per session: files the agent writes survive between turns while the microVM lives."""
-    name = session_id if isinstance(session_id, str) and SESSION_ID.fullmatch(session_id) else "anonymous"
+def _workspace(user_id: str, session_id: object) -> Path:
+    """One folder per user and session: files the agent writes survive between turns while the microVM lives."""
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        raise ValueError("session_id must be 1-64 characters of letters, digits, '-' or '_'")
     WORK_ROOT.mkdir(mode=0o755, exist_ok=True)
-    path = WORK_ROOT / name
+    user_dir = WORK_ROOT / user_id
+    user_dir.mkdir(mode=0o700, exist_ok=True)
+    path = user_dir / session_id
     path.mkdir(mode=0o700, exist_ok=True)
+    _own(user_dir)
     _own(path)
     return path
 
 
-async def run(body: dict[str, Any], *, command: list[str] | None = None) -> AsyncIterator[dict[str, Any]]:
-    """Yield the wire events of one request, produced by the agent inside Box."""
-    from model_swap.secrets import redact
+async def run(
+    body: dict[str, Any], user_id: str, *, command: list[str] | None = None
+) -> AsyncIterator[dict[str, Any]]:
+    """Yield the wire events of one request, produced by the agent inside Box.
 
+    ``user_id`` is the authenticated user (``entrypoint.py`` reads it from the validated JWT). It travels as
+    its own argument, never inside ``body``, so the request cannot choose it.
+    """
+    from model_swap.secrets import redact
+    from model_swap.state import check_user
+
+    try:
+        check_user(user_id)  # the id becomes a folder name
+        # `agent` only lists tools and has no session: it gets a folder of its own, never another session's.
+        workspace = _workspace(
+            user_id, body.get("session_id") if body.get("action", "turn") == "turn" else "agent"
+        )
+    except ValueError as error:
+        yield {"type": "error", "message": redact(str(error))}
+        return
     keys = _provider_keys()
     root = Path(tempfile.mkdtemp(prefix="box-run-", dir="/var/tmp"))
     os.chmod(root, 0o755)
     try:
-        workspace = _workspace(body.get("session_id"))
         scratch = [root / "home", root / "tmp"]
         for p in scratch:
             p.mkdir(mode=0o700)
             _own(p)
         cfg = root / "cfg"
         cfg.mkdir(mode=0o755)  # owned by root: the workload cannot change its own box.toml or policy
+        request = scratch[1] / "request.json"
+        request.write_text(json.dumps({"body": body, "user_id": user_id}))
+        request.chmod(0o600)
         routes, hosts = egress_routes(keys)
         (cfg / "box.toml").write_text(box_config(root, workspace, scratch, routes))
         (cfg / "policy.dw").write_text(policy_text(workspace, hosts))
@@ -282,7 +322,12 @@ async def run(body: dict[str, Any], *, command: list[str] | None = None) -> Asyn
         for name in os.environ:  # the runtime role's credentials reach `box run`, never the workload
             if name.startswith(("AWS_CONTAINER_", "AWS_ACCESS_KEY", "AWS_SECRET", "AWS_SESSION")):
                 env[name] = os.environ[name]
-        argv = command or [str(BOX), "run", "--config", str(cfg / "box.toml"), "--", json.dumps(body)]
+        argv = command or [
+            str(BOX),
+            "run",
+            "--config",
+            str(cfg / "box.toml"),
+        ]
         proc = await asyncio.create_subprocess_exec(
             *argv,
             stdout=asyncio.subprocess.PIPE,
@@ -318,68 +363,14 @@ async def run(body: dict[str, Any], *, command: list[str] | None = None) -> Asyn
             await asyncio.gather(drainer, return_exceptions=True)
             if proc.returncode is None:
                 proc.kill()
-        if os.environ.get("BOX_PROBE") == "on" and body.get("debug"):  # development only
-            yield {
-                "type": "debug",
-                "stderr": redact("".join(x for x in stderr_tail if x.startswith("strands-box")))[-3000:],
-                "decisions": decisions(root)[-25:],
-            }
         if proc.returncode != 0 or not got_event:
-            tail = redact("".join(stderr_tail))[-1500:]
-            yield {"type": "error", "message": f"Box exited with status {proc.returncode}: {tail}"}
+            # Box's own output names paths and policy decisions: the log gets it, the browser does not.
+            logger.warning(
+                "box exited with status %s: %s", proc.returncode, redact("".join(stderr_tail))[-1500:]
+            )
+            yield {
+                "type": "error",
+                "message": f"the sandbox exited with status {proc.returncode}; see the runtime log",
+            }
     finally:
         shutil.rmtree(root, ignore_errors=True)
-
-
-def decisions(root: Path) -> list[str]:
-    """Verdict, action, resource and rule of each policy decision Box recorded (its own log)."""
-    out = []
-    path = root / "state/private/telemetry/records.jsonl"
-    if not path.exists():
-        return out
-    for line in path.read_text().splitlines():
-        for resource in json.loads(line).get("resourceLogs", []):
-            for scope in resource.get("scopeLogs", []):
-                for record in scope.get("logRecords", []):
-                    a = {x["key"]: x["value"].get("stringValue", "") for x in record.get("attributes", [])}
-                    if "enforcement" in json.dumps(a):
-                        out.append(a.get("strands.box.policy.reason", "")[:600])
-                    if "strands.box.policy.verdict" in a:
-                        out.append(
-                            " ".join(
-                                a.get(f"strands.box.policy.{k}", "")
-                                for k in ("verdict", "action", "resource", "rule")
-                            )
-                        )
-    return out
-
-
-def probe() -> dict[str, Any]:
-    """Facts about the runtime that decide whether Box can start (development only; see entrypoint)."""
-    import platform
-    import subprocess
-
-    def sh(*cmd: str) -> str:
-        done = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30)
-        return (done.stdout + done.stderr).strip()[-1500:]
-
-    return {
-        "uid": os.getuid(),
-        "gid": os.getgid(),
-        "machine": platform.machine(),
-        "kernel": platform.release(),
-        "python": sys.executable,
-        "version": platform.python_version(),
-        "app": str(APP),
-        "app_mode": oct(APP.stat().st_mode),
-        "box_mode": oct(BOX.stat().st_mode) if BOX.exists() else None,
-        "glibc": sh("getconf", "GNU_LIBC_VERSION"),
-        "box_version": sh(str(BOX), "--version"),
-        "ldd": sh("ldd", str(BOX)),
-        "env_names": sorted(n for n in os.environ if n.startswith(("AWS_", "AGENT", "BEDROCK", "SESSION"))),
-        "caps": sh("grep", "Cap", "/proc/self/status"),
-        "unshare": sh("unshare", "-Ur", "true") or "ok",
-        "tmp_free": sh("df", "-h", "/var/tmp"),
-        "libs": library_dirs(),
-        "so_count": len(shared_objects()),
-    }

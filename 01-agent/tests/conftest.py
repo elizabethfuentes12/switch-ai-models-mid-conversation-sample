@@ -61,6 +61,7 @@ def isolated(monkeypatch, tmp_path):
         "AGENT_SANDBOX",
         "SESSION_STORE",
         "MEMORY_STORE",
+        "MEMORY_EXTRACTOR_MODEL",
         "MODEL_ALLOWLIST_FILE",
         "PROVIDER_KEYS_SECRET",
     ):
@@ -73,7 +74,7 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     registry.clear_cache()
     runner.reset_cache()
-    state.reset_in_process()
+    state._storage.cache_clear()  # fresh in-process stores
     yield
     registry.clear_cache()
     runner.reset_cache()
@@ -89,6 +90,8 @@ def fakes(monkeypatch) -> dict[str, FakeModel]:
 
     for provider in list(registry._BUILDERS):
         monkeypatch.setitem(registry._BUILDERS, provider, build)
+    monkeypatch.setattr(registry, "is_available", lambda info, ollama_models=None: True)
+    monkeypatch.setattr(runner, "is_available", registry.is_available)
     return made
 
 

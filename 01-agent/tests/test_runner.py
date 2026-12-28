@@ -1,7 +1,7 @@
 """run_turn: the model switch keeps the conversation. FakeModel, no network."""
 
 import pytest
-from conftest import collect
+from conftest import FakeModel, collect
 from model_swap import runner
 
 A, B = "openai/gpt-6-luna", "openai/gpt-6.2-sol"
@@ -64,7 +64,6 @@ async def test_metrics_event_carries_tokens_cost_context_and_message_count(fakes
     assert metrics["usage_by_model"][0]["totalTokens"] == 15
     assert metrics["context_size"] > 0 and metrics["latency_ms"] >= 0
     assert "cost_usd" in metrics
-    assert events[-1]["type"] == "memory"
 
 
 async def test_local_model_hides_tokens_and_cost(fakes):
@@ -100,12 +99,8 @@ async def test_mode_change_needs_a_new_session_id(fakes):
 
 async def test_unavailable_model_keeps_the_old_one(fakes, monkeypatch):
     await collect("s1", "hi", "toolbox", A)
-    from model_swap import registry
 
-    def broken(info):
-        raise registry.ModelUnavailable("no key")
-
-    monkeypatch.setitem(registry._BUILDERS, "anthropic", broken)
+    monkeypatch.setattr(runner, "is_available", lambda info, ollama_models=None: info.provider != "anthropic")
     events = await collect("s1", "hi", "toolbox", "anthropic/claude-sonnet-5-6")
     assert events[0]["type"] == "error"
     assert of_type(await collect("s1", "again", "toolbox", A), "text")
@@ -121,9 +116,9 @@ async def test_cache_is_bounded(fakes, monkeypatch):
 @pytest.mark.parametrize(
     ("mode", "tools", "skills"),
     [
-        ("toolbox", {"get_weather", "convert_currency"}, []),
+        ("toolbox", {"trip_dates"}, []),
         ("builder", {"skills", "programmatic_tool_caller"}, ["budget-check", "trip-itinerary"]),
-        ("sdk", {"get_weather", "convert_currency"}, []),
+        ("sdk", {"trip_dates"}, []),
     ],
 )
 def test_describe_agent_lists_what_the_mode_gives_the_model(fakes, mode, tools, skills):
@@ -131,3 +126,50 @@ def test_describe_agent_lists_what_the_mode_gives_the_model(fakes, mode, tools, 
     assert tools <= {t["name"] for t in described["tools"]}
     assert [s["name"] for s in described["skills"]] == skills
     assert "shell" not in {t["name"] for t in described["tools"]}
+
+
+async def test_users_cannot_read_each_others_session(fakes):
+    async for _ in runner.run_turn("shared", "my secret is 42", "toolbox", A, "alice"):
+        pass
+    runner.reset_cache()  # force a rebuild from the session store
+    async for _ in runner.run_turn("shared", "what is my secret?", "toolbox", A, "bob"):
+        pass
+    assert len(fakes[A].seen_messages[-1]) == 1  # bob's agent starts empty: alice's history is not his
+
+
+async def test_malformed_user_id_is_rejected(fakes):
+    events = [e async for e in runner.run_turn("s1", "hi", "toolbox", A, "../alice")]
+    assert events[0]["type"] == "error" and "user id" in events[0]["message"]
+
+
+class ToolCallingModel(FakeModel):
+    """Calls the pack's ``trip_dates`` tool once, then answers: the turn has a tool call in the middle."""
+
+    async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
+        if "toolResult" not in str(messages[-1]):
+            self.seen_messages.append(list(messages))
+            yield {"messageStart": {"role": "assistant"}}
+            yield {"contentBlockStart": {"start": {"toolUse": {"toolUseId": "t1", "name": "trip_dates"}}}}
+            yield {
+                "contentBlockDelta": {
+                    "delta": {"toolUse": {"input": '{"start_date": "2027-01-04", "nights": 2}'}}
+                }
+            }
+            yield {"contentBlockStop": {}}
+            yield {"messageStop": {"stopReason": "tool_use"}}
+            return
+        async for event in super().stream(messages, tool_specs, system_prompt, **kwargs):
+            yield event
+
+
+async def test_model_choice_survives_a_tool_call_in_the_turn(fakes):
+    """The SDK's tool executor writes agent.model into invocation_state["model"] before each tool call;
+    the turn must still be served (and recorded) as the model the caller chose."""
+    chosen = "anthropic/claude-haiku-5-5"
+    fakes[chosen] = ToolCallingModel(chosen)
+    events = await collect("s1", "dates?", "toolbox", chosen)
+    assert "error" not in [e["type"] for e in events], events
+    assert len(fakes[chosen].seen_messages) == 2  # before and after the tool call, same model
+    events = await collect("s1", "again", "toolbox", "openai/gpt-6-luna")
+    switched = [e for e in events if e["type"] == "model_switched"]
+    assert switched and switched[0]["from"] == chosen

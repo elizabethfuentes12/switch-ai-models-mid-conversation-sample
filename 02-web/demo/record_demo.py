@@ -1,6 +1,6 @@
 """Record the README demo GIFs of the web UI against a running server, with real models.
 
-    pip install playwright==<pinned> && playwright install chromium   # or channel="chrome"
+    pip install playwright==1.66.1 && playwright install chromium   # or channel="chrome"
     python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
 
 One GIF per mode. Each starts with a conversation already running (one turn, not shown), then shows
@@ -125,15 +125,15 @@ def to_gif(video: Path, segments: list[tuple[float, float, float]], out: Path) -
         ";".join([split, *parts])
         + f";{concat}concat=n={len(segments)}:v=1:a=0,fps={FPS},scale={GIF_WIDTH}:-2:flags=lanczos[o]"
     )
-    mp4 = out.with_suffix(".mp4")
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", graph, "-map", "[o]",
-         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(mp4)],
-        check=True,
-    )  # fmt: skip
-    with tempfile.TemporaryDirectory() as frames:
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(mp4), f"{frames}/f%04d.png"], check=True)
-        pngs = sorted(Path(frames).glob("f*.png"))
+    with tempfile.TemporaryDirectory() as tmp:  # the intermediate mp4 is not written to the repo
+        mp4 = Path(tmp) / "demo.mp4"
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-filter_complex", graph, "-map", "[o]",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(mp4)],
+            check=True,
+        )  # fmt: skip
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(mp4), f"{tmp}/f%04d.png"], check=True)
+        pngs = sorted(Path(tmp).glob("f*.png"))
         subprocess.run(
             ["gifski", "--fps", str(FPS), "--quality", "90", "-o", str(out), *map(str, pngs)], check=True
         )

@@ -1,120 +1,117 @@
-"""Session and long-term memory backends, selected by environment variables.
+"""Where the conversation is stored, selected by ``SESSION_STORE``.
 
-``SESSION_STORE``  keeps the conversation (``agent.messages``). It is what survives a model
-                   switch, a restart, or a Lambda cold start.
-``MEMORY_STORE``   keeps facts across sessions (harness ``MemoryManager`` policy: injection
-                   before each user turn, ``search_memory`` tool, background extraction).
+The conversation (``agent.messages``) and the agent state (the last model that answered) are saved by a
+``SnapshotSessionManager`` on a Strands ``Storage``, so they survive a restart, a Lambda cold start or a
+new AgentCore session (https://strandsagents.com/docs/user-guide/sdk/agents/session-management/).
 
-Both default to ``memory``: an in-process ``InMemoryStorage`` that lives as long as the process
-and is lost on restart. That is enough to try the sample with no setup and is labeled
-"ephemeral" in the UI. The two axes are independent.
+``memory``    in-process ``InMemoryStorage``, lost on restart. The default: enough to try the sample.
+``file``      ``LocalFileStorage`` under ``AGENT_STATE_DIR``.
+``dynamodb``  ``DynamoDBStorage`` in ``STATE_DYNAMODB_TABLE`` (``strands-dynamodb-storage``, the AWS-maintained
+              backend in the Strands integrations catalog, https://strandsagents.com/integrations/), with
+              optional expiry ``STATE_TTL_DAYS``.
 
-Only the backends that are built and tested are listed in ``SESSION_BACKENDS`` and
-``MEMORY_BACKENDS``; an unknown value fails at startup with that list.
+Every key is scoped to the user the adapter authenticated (``user_id``): sessions live under
+``sessions/<user_id>/`` and one user can never load another's conversation by guessing its session id.
+
+Long-term memory is off until ``MEMORY_STORE`` names a storage (``memory``, ``file``, ``dynamodb``; default
+``none``). Then ``memory_option(user_id)`` hands the harness one ``FileMemoryStore`` per user, named
+``user-<user_id>``, with the store's own key-aware extraction. Strands scopes stores per tenant rather than
+sharing one ("Concurrency, isolation, and deletion",
+https://strandsagents.com/docs/user-guide/harness/configure/checkpoints-and-memory/; the store name is the
+prefix that keeps stores apart, https://strandsagents.com/docs/user-guide/sdk/memory/file-memory-store/).
+The harness keeps its policy: injection before each user turn and the ``search_memory`` tool
+(https://strandsagents.com/docs/user-guide/harness/configure/memory/ "Swap the memory backend").
 """
 
 from __future__ import annotations
 
 import os
-from pathlib import Path
+import re
+from functools import cache
 
-from strands.memory import ExtractionConfig, ModelExtractor
 from strands.session import SnapshotSessionManager
-from strands.storage import InMemoryStorage, LocalFileStorage
-from strands.vended_memory_stores import FileMemoryStore
+from strands.storage import InMemoryStorage, LocalFileStorage, Storage
+from strands.vended_memory_stores.file_memory_store import FileMemoryStore
 
-from .registry import build_model, default_spec
+SESSION_BACKENDS = ("memory", "file", "dynamodb")
+MEMORY_BACKENDS = ("none", *SESSION_BACKENDS)
 
-SESSION_BACKENDS = ("memory", "file", "s3", "dynamodb")
-MEMORY_BACKENDS = ("none", "memory", "file", "s3", "dynamodb")
 
-# One in-process store shared by every agent rebuild, so state survives between turns.
-_IN_PROCESS = InMemoryStorage()
+# Cognito ``sub`` values are UUIDs; "local" is the single user of a laptop run. No "/" (it would nest stores).
+USER_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def check_user(user_id: str) -> str:
+    if not USER_ID.match(user_id or ""):
+        raise ValueError("user id must be 1-128 characters of letters, digits, '-' or '_'")
+    return user_id
 
 
 class BackendConfigError(RuntimeError):
     """A backend was selected but its settings are missing or its name is unknown."""
 
 
-def _need(name: str, backend: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise BackendConfigError(f"{backend} backend selected but {name} is not set")
+def _backend(variable: str, default: str, allowed: tuple[str, ...]) -> str:
+    value = os.environ.get(variable, default)
+    if value not in allowed:
+        raise BackendConfigError(f"{variable}={value!r}; supported: {', '.join(allowed)}")
     return value
-
-
-def _storage(backend: str):
-    """The SDK ``Storage`` for a backend name."""
-    if backend == "memory":
-        return _IN_PROCESS
-    if backend == "file":
-        return LocalFileStorage(os.environ.get("AGENT_STATE_DIR", "./.agent"))
-    if backend == "s3":
-        from strands.storage import S3Storage
-
-        return S3Storage(
-            _need("STATE_S3_BUCKET", "s3"),
-            prefix=os.environ.get("STATE_S3_PREFIX", ""),
-            region_name=os.environ.get("AWS_REGION"),
-        )
-    if backend == "dynamodb":
-        from strands_dynamodb_storage import DynamoDBStorage
-
-        return DynamoDBStorage(
-            _need("STATE_DYNAMODB_TABLE", "dynamodb"), region_name=os.environ.get("AWS_REGION")
-        )
-    raise BackendConfigError(f"unknown backend {backend!r}")
 
 
 def session_backend() -> str:
-    value = os.environ.get("SESSION_STORE", "memory")
-    if value not in SESSION_BACKENDS:
-        raise BackendConfigError(f"SESSION_STORE={value!r}; supported: {', '.join(SESSION_BACKENDS)}")
-    return value
+    return _backend("SESSION_STORE", "memory", SESSION_BACKENDS)
 
 
 def memory_backend() -> str:
-    value = os.environ.get("MEMORY_STORE", "memory")
-    if value not in MEMORY_BACKENDS:
-        raise BackendConfigError(f"MEMORY_STORE={value!r}; supported: {', '.join(MEMORY_BACKENDS)}")
-    return value
+    return _backend("MEMORY_STORE", "none", MEMORY_BACKENDS)
 
 
-def session_manager(session_id: str) -> SnapshotSessionManager:
-    """Session manager for ``session_id`` on the configured backend."""
-    return SnapshotSessionManager(session_id, storage=_storage(session_backend()).namespace("sessions"))
-
-
-def memory_option():
-    """Value for ``create_harness(memory=...)``: ``False`` or ``{"stores": [store]}``.
-
-    Extraction runs on its own model (``MEMORY_EXTRACTOR_MODEL``, default the chat default), so
-    switching the chat model does not change what is remembered.
+@cache
+def _storage(backend: str, location: str) -> Storage:
+    """One ``Storage`` per backend and location for the life of the process (the in-process one keeps state
+    between agent rebuilds; the others hold a client). Storage backends: https://strandsagents.com/docs/user-guide/sdk/storage/
     """
+    if backend == "memory":
+        return InMemoryStorage()
+    if backend == "file":
+        return LocalFileStorage(location)
+    from strands_dynamodb_storage import DynamoDBStorage
+
+    if not location:
+        raise BackendConfigError("dynamodb backend selected but STATE_DYNAMODB_TABLE is not set")
+    # STATE_TTL_DAYS: items expire that long after their last write (the package stamps ``expireAt``; the table
+    # needs TTL on that attribute, https://github.com/aws/strands-dynamodb-storage#provisioning-and-permissions).
+    days = int(os.environ.get("STATE_TTL_DAYS") or 0)
+    return DynamoDBStorage(location, ttl_seconds=days * 86400 if days > 0 else None)
+
+
+def storage(backend: str) -> Storage:
+    location = {"file": os.environ.get("AGENT_STATE_DIR", "./.agent")}.get(
+        backend, os.environ.get("STATE_DYNAMODB_TABLE", "")
+    )
+    return _storage(backend, location if backend != "memory" else "")
+
+
+def user_storage(user_id: str) -> Storage:
+    """The user's part of the session storage: their conversations and the context the harness offloads.
+
+    The harness keeps both on one root, because each subsystem namespaces its own keys (``session/``,
+    ``context/``); a custom session manager needs that storage passed as ``storage`` too, or offloaded tool
+    results are embedded in every snapshot ("How sessions are stored",
+    https://strandsagents.com/docs/user-guide/harness/configure/sessions/).
+    """
+    return storage(session_backend()).namespace(f"sessions/{check_user(user_id)}")
+
+
+def session_manager(user_id: str, session_id: str) -> SnapshotSessionManager:
+    """Session manager for ``session_id`` of ``user_id``, saving after every message as the harness does."""
+    return SnapshotSessionManager(session_id, storage=user_storage(user_id), save_latest_on="message")
+
+
+def memory_option(user_id: str) -> dict | bool:
+    """Value for ``create_harness(memory=...)``: ``False``, or the user's own store on the configured storage."""
     backend = memory_backend()
     if backend == "none":
         return False
-    extractor = build_model(os.environ.get("MEMORY_EXTRACTOR_MODEL") or default_spec())
-    store = FileMemoryStore(
-        name="memory",
-        storage=_storage(backend),
-        writable=True,
-        extraction=ExtractionConfig(extractor=ModelExtractor(model=extractor)),
-    )
+    store = FileMemoryStore(name=f"user-{check_user(user_id)}", storage=storage(backend), extraction=True)
     return {"stores": [store]}
-
-
-def describe() -> dict[str, object]:
-    """Browser-safe description of the active backends."""
-    session, memory = session_backend(), memory_backend()
-    return {
-        "session": {"backend": session, "ephemeral": session == "memory"},
-        "memory": {"backend": memory, "ephemeral": memory == "memory"},
-    }
-
-
-def reset_in_process() -> None:
-    """Forget in-process state. Used by tests."""
-    global _IN_PROCESS
-    _IN_PROCESS = InMemoryStorage()
-    Path("./.agent").mkdir(exist_ok=True)

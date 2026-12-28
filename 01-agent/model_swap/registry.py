@@ -1,8 +1,13 @@
-"""Model registry: ``provider/name`` specs to Strands ``Model`` instances.
+"""Model registry: ``provider/name`` specs to Strands models, and the router that serves them.
 
 The registry is the only way a client reaches a model: a spec must be in the allowlist
 (``models.json`` or ``MODEL_ALLOWLIST_FILE``). It reports which providers have a usable
 credential as booleans and never returns a credential.
+
+The agent has one ``ModelRouter`` whose candidates are the usable allowlisted models, and each
+invocation names the one to serve it in ``invocation_state["model_spec"]``. That is the documented way to
+choose a model per invocation, with the conversation staying on the agent
+(https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/).
 
 Providers are the four the sample tests for real: ``openai``, ``anthropic`` (API keys),
 ``bedrock`` (IAM, no key) and ``ollama`` (open weights you run). Each builder is the provider's
@@ -16,14 +21,13 @@ from __future__ import annotations
 
 import json
 import os
-import threading
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from strands.models import Model
+from strands.models import Model, ModelRouter, RoutingCandidate, RoutingContext
 
 from .secrets import get_secret, has_secret
 
@@ -58,17 +62,20 @@ class ModelInfo:
         return self.kind != "local"
 
 
-_lock = threading.Lock()
-_cache: dict[str, Model] = {}
+@cache
+def _read_allowlist(path: str) -> tuple[str, tuple[ModelInfo, ...]]:
+    data = json.loads(Path(path).read_text())
+    models = tuple(
+        ModelInfo(spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api"))
+        for m in data["models"]
+    )
+    return data.get("default", models[0].spec), models
 
 
 def load_allowlist() -> tuple[str, list[ModelInfo]]:
-    data = json.loads(Path(os.environ.get("MODEL_ALLOWLIST_FILE", _ALLOWLIST_FILE)).read_text())
-    models = [
-        ModelInfo(spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api"))
-        for m in data["models"]
-    ]
-    return data.get("default", models[0].spec), models
+    """The allowlist file, read once per path (the file is part of the deployment, like the pack)."""
+    default, models = _read_allowlist(str(os.environ.get("MODEL_ALLOWLIST_FILE", _ALLOWLIST_FILE)))
+    return default, list(models)
 
 
 def get_info(spec: str) -> ModelInfo:
@@ -81,48 +88,59 @@ def get_info(spec: str) -> ModelInfo:
 
 def default_spec() -> str:
     """The configured default if usable, else the first allowlisted model that is available."""
-    configured = os.environ.get("DEFAULT_MODEL") or load_allowlist()[0]
-    for spec in (configured, *[m.spec for m in load_allowlist()[1]]):
-        if is_available(get_info(spec)):
+    configured_default, models = load_allowlist()
+    configured = os.environ.get("DEFAULT_MODEL") or configured_default
+    ollama = _ollama_models() if any(m.provider == "ollama" for m in models) else set()
+    for spec in (configured, *[m.spec for m in models]):
+        if is_available(get_info(spec), ollama):
             return spec
     return configured
 
 
 def _ollama_host() -> str:
-    return os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+    # Loopback by default: every local service of the sample binds to 127.0.0.1 (AGENTS.md).
+    return os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 
 
 def _ollama_models() -> set[str]:
+    """Models the Ollama server has pulled, listed with the ``ollama`` client ``OllamaModel`` itself uses."""
+    import ollama
+
     try:
-        with urllib.request.urlopen(f"{_ollama_host()}/api/tags", timeout=0.6) as response:
-            return {m["name"] for m in json.load(response).get("models", [])}
+        return {m.model for m in ollama.Client(_ollama_host(), timeout=0.6).list().models if m.model}
     except Exception:  # noqa: BLE001 - an unreachable host simply means unavailable
         return set()
 
 
-def is_available(info: ModelInfo) -> bool:
-    """Whether the model could be used right now. Never raises and never exposes a credential."""
+def is_available(info: ModelInfo, ollama_models: set[str] | None = None) -> bool:
+    """Whether the model could be used right now. Never raises and never exposes a credential.
+
+    ``ollama_models`` lets a caller that checks several models ask the Ollama server once.
+    """
     if info.provider in _KEYS:
         return has_secret(_KEYS[info.provider])
-    if info.provider == "bedrock":  # IAM decides; the deployment says whether it granted access
+    if info.provider == "bedrock":
+        # The sample's own switch: IAM decides access, and only the deployment knows whether it granted it.
         return os.environ.get("BEDROCK_ENABLED", "").lower() in {"1", "true", "yes"}
     if info.provider == "ollama":
-        return info.name in _ollama_models()
+        return info.name in (_ollama_models() if ollama_models is None else ollama_models)
     return False
 
 
 def public_listing() -> list[dict[str, Any]]:
     """Browser-safe listing: spec, label, kind, availability booleans. No credentials."""
+    models = load_allowlist()[1]
+    ollama = _ollama_models() if any(m.provider == "ollama" for m in models) else set()
     return [
         {
             "spec": info.spec,
             "label": info.label,
             "provider": info.provider,
             "kind": info.kind,
-            "available": is_available(info),
+            "available": is_available(info, ollama),
             "show_tokens": info.show_tokens,
         }
-        for info in load_allowlist()[1]
+        for info in models
     ]
 
 
@@ -133,9 +151,16 @@ def _key(info: ModelInfo) -> str:
     return key
 
 
-# The same classes and cache settings create_harness picks for a "provider/name" string, built here
-# because the harness keeps that resolver private and a model switch needs an instance. Prompt
-# caching: https://strandsagents.com/docs/user-guide/sdk/model-providers/prompt-caching/
+# One documented constructor per provider: OpenAI Responses and Anthropic take the key in ``client_args``
+# (https://strandsagents.com/docs/user-guide/sdk/model-providers/openai-responses/,
+# https://strandsagents.com/docs/user-guide/sdk/model-providers/anthropic/), Bedrock uses IAM
+# (https://strandsagents.com/docs/user-guide/sdk/model-providers/amazon-bedrock/), Ollama takes a host
+# (https://strandsagents.com/docs/user-guide/sdk/model-providers/ollama/). A router takes instances, not
+# "provider/name" strings, and the harness resolver for strings is not exported (configuration reference,
+# "Exported building blocks") and reads keys only from the environment; here keys can come from Secrets
+# Manager. Each builder uses the class and the ``CacheConfig`` the harness picks for the same provider
+# (strands_harness/models.py), because the harness ignores ``caching`` on a model instance
+# (https://strandsagents.com/docs/user-guide/sdk/model-providers/prompt-caching/).
 def _openai(info: ModelInfo) -> Model:
     from strands.models import CacheConfig
     from strands.models.openai_responses import OpenAIResponsesModel
@@ -152,7 +177,6 @@ def _anthropic(info: ModelInfo) -> Model:
     return AnthropicModel(
         client_args={"api_key": _key(info)},
         model_id=info.name,
-        max_tokens=4096,
         cache_config=CacheConfig(strategy="auto", tools_ttl=True),
     )
 
@@ -160,9 +184,9 @@ def _anthropic(info: ModelInfo) -> Model:
 def _bedrock(info: ModelInfo) -> Model:
     from strands.models import BedrockModel, CacheConfig
 
+    # No region_name: BedrockModel resolves the boto3 session's region, then AWS_REGION, then its default.
     return BedrockModel(
         model_id=info.name,
-        region_name=os.environ.get("AWS_REGION", "us-east-1"),
         cache_config=CacheConfig(strategy="auto", tools_ttl=True),  # a no-op on models without cache points
     )
 
@@ -170,9 +194,11 @@ def _bedrock(info: ModelInfo) -> Model:
 def _ollama(info: ModelInfo) -> Model:  # Ollama has no prompt caching
     from strands.models.ollama import OllamaModel
 
-    # Ollama's server cuts a prompt longer than its default context (2050 tokens in its log) and keeps
-    # only the most recent part, so the system prompt and the first turns vanish without an error.
-    # num_ctx sets the window per request (documented `options` of OllamaModel).
+    # Ollama's default context is 4k tokens on hosts with less than 24 GiB of VRAM
+    # (https://docs.ollama.com/context-length); a longer prompt is cut from the front, so the system prompt
+    # and the first turns vanish without an error (seen in its log, 05-evals/runs/2026-12-24-local-coding.md).
+    # num_ctx sets the window per request (``options`` of OllamaModel) and becomes the model's context
+    # window limit, so context management acts before Ollama cuts.
     num_ctx = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
     return OllamaModel(_ollama_host(), model_id=info.name, options={"num_ctx": num_ctx})
 
@@ -185,15 +211,58 @@ _BUILDERS: dict[str, Callable[[ModelInfo], Model]] = {
 }
 
 
+@cache
 def build_model(spec: str) -> Model:
-    """Build (and cache) the ``Model`` for an allowlisted spec."""
+    """Build the ``Model`` for an allowlisted spec, once per process (candidates must be stateless,
+    model routing guide, so one instance serves every agent)."""
     info = get_info(spec)
-    with _lock:
-        if spec not in _cache:
-            _cache[spec] = _BUILDERS[info.provider](info)
-        return _cache[spec]
+    return _BUILDERS[info.provider](info)
 
 
 def clear_cache() -> None:
-    with _lock:
-        _cache.clear()
+    """Forget built models and the allowlist (tests, or after changing credentials)."""
+    build_model.cache_clear()
+    _read_allowlist.cache_clear()
+
+
+INVOCATION_KEY = "model_spec"
+
+
+class UserChoice:
+    """Routing strategy: serve the candidate named in ``invocation_state["model_spec"]``.
+
+    Not ``"model"``: the SDK's tool executor writes ``agent.model`` into ``invocation_state["model"]`` before
+    every tool call (strands/tools/executors/_executor.py, kept for backwards compatibility), so a model chosen
+    there would be replaced by the router's first candidate after the first tool call.
+
+    After a failed call it declines, so the router stops and the model's own error reaches the caller:
+    a conversation never moves to another provider without being asked. Same shape as the per-tenant
+    strategy of the model routing guide.
+    """
+
+    async def select(self, context: RoutingContext, **kwargs: Any) -> RoutingCandidate | None:
+        if context.attempts:
+            return None
+        name = context.invocation_state.get(INVOCATION_KEY)
+        for candidate in context.candidates:
+            if candidate.name == name:
+                return candidate
+        raise ModelUnavailable(f"{name!r} is not available here")
+
+
+def build_router() -> ModelRouter:
+    """A router over every usable allowlisted model, local ones first.
+
+    ``agent.model`` is the first candidate and context estimation uses it, so the model with the smallest
+    window goes first: here that is the open-weights model on your hardware (``kind: local``)
+    (https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/#work-within-current-limits).
+    """
+    models = load_allowlist()[1]
+    ollama = _ollama_models() if any(m.provider == "ollama" for m in models) else set()
+    usable = [info for info in models if is_available(info, ollama)]
+    usable.sort(key=lambda info: info.kind != "local")  # stable: allowlist order within each group
+    if not usable:
+        raise ModelUnavailable("no allowlisted model has a usable credential or host")
+    return ModelRouter(
+        [RoutingCandidate(build_model(i.spec), name=i.spec) for i in usable], strategy=UserChoice()
+    )

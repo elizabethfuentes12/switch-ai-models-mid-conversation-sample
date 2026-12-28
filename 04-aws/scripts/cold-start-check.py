@@ -10,10 +10,13 @@
 The variable is removed again at the end.
 """
 
+import json
 import os
+import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 import boto3
 import httpx
@@ -23,7 +26,15 @@ CODEWORD = "KITE-" + uuid.uuid4().hex[:6].upper()
 lam = boto3.client("lambda", region_name=REGION)
 out = outputs("ModelSwapLambda")
 fn, url = out["FunctionName"], out["ApiUrl"]
-token = os.environ.get("AGENT_TOKEN") or os.popen(f"{sys.executable} {os.path.dirname(__file__)}/get-token.py").read().strip()
+token = (
+    os.environ.get("AGENT_TOKEN")
+    or subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("get-token.py"))],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+)
 session = f"cold-{uuid.uuid4().hex[:10]}"
 
 
@@ -31,6 +42,9 @@ def turn(prompt: str, model: str) -> list[dict]:
     body = {"action": "turn", "session_id": session, "prompt": prompt, "mode": "toolbox", "model": model}
     r = httpx.post(f"{url}/invocations", json=body, headers={"Authorization": f"Bearer {token}"}, timeout=90)
     r.raise_for_status()
+    # The Lambda answers one JSON document {"events": [...]} (handler.py); a streaming target would send SSE.
+    if r.headers.get("content-type", "").startswith("text/event-stream"):
+        return [json.loads(line[5:]) for line in r.text.splitlines() if line.startswith("data:")]
     return r.json()["events"]
 
 
@@ -52,7 +66,9 @@ print("turn 1 on openai/gpt-6-luna:", text(first).strip()[:80])
 set_nonce(uuid.uuid4().hex)
 time.sleep(2)
 t0 = time.time()
-second = turn("What was the codeword I gave you? Reply with just the codeword.", "bedrock/us.amazon.nova-2-lite-v1:0")
+second = turn(
+    "What was the codeword I gave you? Reply with just the codeword.", "bedrock/us.amazon.nova-2-lite-v1:0"
+)
 elapsed = time.time() - t0
 set_nonce(None)
 metrics = next(e for e in second if e["type"] == "metrics")
