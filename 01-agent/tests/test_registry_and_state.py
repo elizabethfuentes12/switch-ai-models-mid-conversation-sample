@@ -25,6 +25,25 @@ def test_allowlist_file_replaces_the_default(monkeypatch, tmp_path):
         registry.get_info("openai/gpt-6-luna")
 
 
+def test_litellm_entry_uses_the_key_it_names(monkeypatch, tmp_path):
+    """Any LiteLLM provider: the allowlist entry names its key; no provider name is in the code."""
+    pytest.importorskip("litellm")
+    custom = tmp_path / "models.json"
+    spec = {"spec": "litellm/gemini/gemini-x", "kind": "api", "key": "GEMINI_API_KEY"}
+    custom.write_text(json.dumps({"models": [spec, {"spec": "litellm/mistral/m", "kind": "api"}]}))
+    monkeypatch.setenv("MODEL_ALLOWLIST_FILE", str(custom))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    info = registry.get_info("litellm/gemini/gemini-x")
+    assert registry.is_available(info) is False
+    with pytest.raises(registry.ModelUnavailable, match="GEMINI_API_KEY"):
+        registry.build_model(info.spec)
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    assert registry.is_available(info) is True
+    assert registry.build_model(info.spec).config["model_id"] == "gemini/gemini-x"
+    assert registry.is_available(registry.get_info("litellm/mistral/m")) is False  # no "key": never usable
+    assert SECRET not in json.dumps(registry.public_listing())
+
+
 def test_missing_credential_is_unavailable_not_a_crash():
     info = registry.get_info("openai/gpt-6-luna")
     assert registry.is_available(info) is False

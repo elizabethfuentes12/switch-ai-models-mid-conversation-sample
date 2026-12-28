@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+# agentgateway (Agentic AI Foundation project, Apache-2.0): one MCP endpoint for the agent in front of the
+# pack's remote MCP servers. Loopback only, admin UI off: the agent on the same machine is the only client.
+# Add or remove a server under `targets` (see 03-open-source/README.md for the naming rule).
+config:
+  adminAddr: "off"
+  statsAddr: "127.0.0.1:15020"
+  readinessAddr: "127.0.0.1:15021"
+gateways:
+  default:
+    port: 3000
+    bindAddress: 127.0.0.1
+mcp:
+  gateways: [default]
+  policies:
+    mcpAuthorization:
+      rules:
+      # AWS Knowledge: only its search and read tools (the same allow-list the pack's mcp.json sets).
+      - 'mcp.tool.target != "awsdocs" || mcp.tool.name in ["aws___search_documentation", "aws___read_documentation"]'
+  targets:
+  - name: awsdocs
+    mcp:
+      host: https://knowledge-mcp.global.api.aws
+  - name: deepwiki
+    mcp:
+      host: https://mcp.deepwiki.com/mcp
+  - name: context7
+    mcp:
+      host: https://mcp.context7.com/mcp

@@ -44,8 +44,8 @@ AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-age
 
 ## Environment variables that matter
 
-`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (or `PROVIDER_KEYS_SECRET`), `BEDROCK_ENABLED=true` (Bedrock is unusable without it),
-`OLLAMA_HOST`, `SESSION_STORE` (`memory` default, `file`, `dynamodb`), `AGENT_PACK` / `AGENT_PACK_DIR`, `AGENT_MCP=off`,
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, the key a `litellm/...` entry names in `key` (all also from `PROVIDER_KEYS_SECRET`), `BEDROCK_ENABLED=true` (Bedrock is unusable without it),
+`OLLAMA_HOST`, `SESSION_STORE` (`memory` default, `file`, `dynamodb`), `AGENT_PACK` / `AGENT_PACK_DIR`, `AGENT_MCP=off`, `AGENT_MCP_CONFIG` (an `mcpServers` file instead of the pack's `mcp.json`; an unset `${VAR}` in it fails the build instead of dropping the server),
 `MEMORY_STORE`, `AGENT_MAX_TURNS`, `TURN_DEADLINE_SECONDS`. Full table in `README.md`.
 
 ## Gotchas
@@ -63,7 +63,7 @@ AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-age
 ## Boundaries
 
 - Always: run `pytest` and `ruff` before finishing; back a change with the current Strands or AWS documentation.
-- Ask first: adding a provider (it needs a `live_swap.py` run), a dependency, a change to the request contract in `docs/API.md`.
+- Ask first: adding a builder to `_BUILDERS` (it needs a `live_swap.py` run; the `litellm` builder has one, so a `litellm/...` entry needs only its key), a dependency, a change to the request contract in `docs/API.md`.
 - Never: commit keys, tokens or account ids; log credentials; add middleware or a second history store; run Ollama on the laptop unless asked.
 
 ## State

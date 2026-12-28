@@ -1,15 +1,12 @@
 "use strict";
-/* Web UI for the model-swap sample. Talks only to the contract in docs/API.md:
+/* Web UI for the model-swap sample (transport and sign-in: client.js). Talks only to the contract in docs/API.md:
    POST <apiBase>/invocations with an "action", answered as SSE or as {"events": [...]}.
    No framework, no build step. Model text is only ever put in the page with textContent. */
 
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { api: "hosted API", managed: "managed (Amazon Bedrock)", local: "open weights, your hardware" };
-const AUTH_KEY = "model-swap-auth"; // tokens: { token, expires }
-const PKCE_KEY = "model-swap-pkce"; // { verifier, state }, only between the redirect out and back
 
 const app = {
-  cfg: { apiBase: "", invocationsPath: "/invocations", auth: { enabled: false } },
   models: [],
   mode: "toolbox",
   sessionId: "",
@@ -18,200 +15,6 @@ const app = {
   currentModel: null, // spec of the last model that answered in this session
   padProvider: null,
 };
-
-/* ------------------------------------------------------------------ auth: OAuth 2.0 code + PKCE */
-
-const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const randomString = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
-async function challengeFor(verifier) {
-  return b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-}
-
-const auth = {
-  endpoints: null,
-  get enabled() { return Boolean(app.cfg.auth && app.cfg.auth.enabled); },
-  redirectUri() { return app.cfg.auth.redirectUri || location.origin + location.pathname; },
-  // The access token lives in sessionStorage: it survives a reload of this tab, disappears when
-  // the tab closes, and is never shared with other tabs. No refresh token is kept; an expired
-  // token sends the user through the hosted sign-in again (silent while the IdP session lives).
-  token() {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(AUTH_KEY) || "null");
-      if (saved && saved.expires > Date.now() + 10_000) return saved.token;
-    } catch { /* fall through */ }
-    sessionStorage.removeItem(AUTH_KEY);
-    return null;
-  },
-  async discover() {
-    if (this.endpoints) return this.endpoints;
-    // OIDC Discovery: the issuer publishes the authorization and token endpoints. Cognito documents
-    // both there (federation-endpoints page) but not an end-session endpoint, so sign-out uses
-    // the optional "logoutEndpoint" from config.json.
-    const url = app.cfg.auth.issuer.replace(/\/+$/, "") + "/.well-known/openid-configuration";
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("OIDC discovery failed (" + res.status + ")");
-    const found = await res.json();
-    if (!found.authorization_endpoint || !found.token_endpoint) throw new Error("OIDC discovery answered without endpoints");
-    this.endpoints = { authorize: found.authorization_endpoint, token: found.token_endpoint };
-    return this.endpoints;
-  },
-  async login() {
-    const a = app.cfg.auth;
-    const ep = await this.discover();
-    const verifier = randomString(48), state = randomString(16);
-    sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }));
-    const q = new URLSearchParams({
-      response_type: "code", client_id: a.clientId, redirect_uri: this.redirectUri(),
-      scope: a.scope || "openid", state, code_challenge: await challengeFor(verifier), code_challenge_method: "S256",
-    });
-    location.assign(ep.authorize + "?" + q);
-  },
-  // Called on page load: finishes the redirect back (?code=...&state=...) if there is one.
-  async finishLogin() {
-    const params = new URLSearchParams(location.search);
-    if (!params.has("code") && !params.has("error")) return;
-    const saved = JSON.parse(sessionStorage.getItem(PKCE_KEY) || "null");
-    sessionStorage.removeItem(PKCE_KEY);
-    history.replaceState(null, "", location.pathname); // the code must not stay in the URL
-    if (params.has("error")) throw new Error("Sign-in failed: " + params.get("error"));
-    if (!saved || saved.state !== params.get("state")) throw new Error("Sign-in failed: state mismatch");
-    const ep = await this.discover();
-    const res = await fetch(ep.token, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code", client_id: app.cfg.auth.clientId, code: params.get("code"),
-        redirect_uri: this.redirectUri(), code_verifier: saved.verifier,
-      }),
-    });
-    if (!res.ok) throw new Error("Sign-in failed: token endpoint answered " + res.status);
-    const t = await res.json();
-    // The access token is what the API authorizers check (API Gateway scope check, AgentCore client_id).
-    if (!t.access_token) throw new Error("Sign-in failed: no access token returned");
-    sessionStorage.setItem(AUTH_KEY, JSON.stringify({ token: t.access_token, expires: Date.now() + (t.expires_in || 3600) * 1000 }));
-  },
-  async logout() {
-    sessionStorage.removeItem(AUTH_KEY);
-    const logout = app.cfg.auth.logoutEndpoint;
-    if (logout) {
-      // Cognito /logout: client_id + logout_uri (must be an allowed sign-out URL of the app client).
-      const q = new URLSearchParams({ client_id: app.cfg.auth.clientId, logout_uri: this.redirectUri() });
-      location.assign(logout + "?" + q);
-    } else {
-      location.reload();
-    }
-  },
-};
-
-/* ------------------------------------------------------------------ transport */
-
-class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
-
-async function* sseEvents(body) {
-  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (value) buf += value.replace(/\r\n/g, "\n");
-    let cut;
-    while ((cut = buf.indexOf("\n\n")) >= 0) {
-      const block = buf.slice(0, cut);
-      buf = buf.slice(cut + 2);
-      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
-      if (data) yield JSON.parse(data); // comment lines (": ping") have no data line and are skipped
-    }
-    if (done) return;
-  }
-}
-
-/* Lambda MicroVMs target (config "broker"): the broker, behind the same Cognito sign-in, returns this
-   user's own MicroVM endpoint and a MicroVM auth token (30 minutes, app port only). The page reaches that
-   MicroVM through its own CloudFront origin at broker.proxyPath (03-open-source/opentofu/web.tf). The token is kept in
-   memory only and fetched again a minute before it expires, or when the MicroVM answers 403 or is gone. */
-const microvm = {
-  session: null,
-  get enabled() { return Boolean(app.cfg.broker && app.cfg.broker.url); },
-  async get(force) {
-    if (!force && this.session && this.session.expires > Date.now() + 60_000) return this.session;
-    this.session = null;
-    const token = auth.token();
-    if (!token) throw new HttpError(401, "Sign in first");
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const res = await fetch(app.cfg.broker.url, { method: "POST", headers: { Authorization: "Bearer " + token } });
-      if (res.ok) {
-        const s = await res.json();
-        // The call goes to this page's own origin, <proxyPath>/<microvm-id>, and CloudFront sends it on to the
-        // MicroVM. A direct cross-origin call needs a CORS preflight, which the MicroVM endpoint rejects (no token).
-        const id = new URL(s.endpoint).hostname.split(".")[0];
-        this.session = { endpoint: app.cfg.broker.proxyPath + "/" + id, token: s.token, expires: Date.now() + s.expires_in * 1000 };
-        return this.session;
-      }
-      if (res.status === 401 || res.status === 403) {
-        sessionStorage.removeItem(AUTH_KEY);
-        throw new HttpError(res.status, "The broker answered HTTP " + res.status);
-      }
-      if (res.status !== 502 && res.status !== 503) throw new HttpError(res.status, "The broker answered HTTP " + res.status);
-      setStatus("Starting your MicroVM\u2026");
-      await new Promise((r) => setTimeout(r, 5000));
-    }
-    throw new HttpError(503, "Your MicroVM did not start; try again in a minute");
-  },
-};
-
-async function post(payload) {
-  const headers = { "Content-Type": "application/json", Accept: "text/event-stream, application/json" };
-  const body = JSON.stringify(payload);
-  if (microvm.enabled) {
-    for (const force of [false, true]) {
-      const s = await microvm.get(force);
-      let res = null;
-      try {
-        res = await fetch(s.endpoint + app.cfg.invocationsPath, {
-          method: "POST", headers: { ...headers, "X-aws-proxy-auth": s.token }, body,
-        });
-      } catch (err) { if (force) throw err; continue; } // MicroVM gone (8 h limit): ask the broker again
-      if (!force && (res.status === 403 || res.status === 404 || res.status === 502)) continue;
-      return res;
-    }
-  }
-  if (auth.enabled) {
-    const token = auth.token();
-    if (!token) throw new HttpError(401, "Sign in first");
-    headers.Authorization = "Bearer " + token;
-  }
-  // AgentCore routes a request to the microVM of its runtime session id (at least 33 characters), so the
-  // conversation keeps the same workspace files; the other targets ignore the header.
-  if (app.cfg.apiBase.includes("bedrock-agentcore") && payload.session_id)
-    headers["X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"] = payload.session_id.padEnd(33, "0");
-  return fetch(app.cfg.apiBase.replace(/\/+$/, "") + app.cfg.invocationsPath, { method: "POST", headers, body });
-}
-
-// Sends one request and yields wire events, whether the deployment streams SSE or returns JSON.
-async function* invoke(payload) {
-  const res = await post(payload);
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
-      if (microvm.enabled) microvm.session = null; else sessionStorage.removeItem(AUTH_KEY);
-    }
-    throw new HttpError(res.status, "The server answered HTTP " + res.status);
-  }
-  const type = res.headers.get("Content-Type") || "";
-  if (type.includes("text/event-stream")) {
-    yield* sseEvents(res.body);
-  } else {
-    const doc = await res.json();
-    for (const event of doc.events || []) yield event;
-  }
-}
-
-async function callOnce(payload) {
-  let last = null;
-  for await (const event of invoke(payload)) last = event;
-  if (!last || last.type === "error") throw new Error(last ? last.message : "Empty answer");
-  return last;
-}
 
 /* ------------------------------------------------------------------ safe text rendering */
 
@@ -336,16 +139,21 @@ function renderTotals() {
     const tr = tbody.insertRow();
     tr.insertCell().textContent = modelLabel(spec);
     tr.insertCell().textContent = String(t.turns);
+    tr.insertCell().textContent = seconds(median(t.latency));
+    tr.insertCell().textContent = seconds(median(t.firstText));
     const info = modelInfo(spec);
     if (info && !info.show_tokens) {
       anyHidden = true;
-      tr.insertCell().textContent = "hidden"; tr.insertCell().textContent = "n/a";
+      for (const text of ["hidden", "hidden", "n/a"]) tr.insertCell().textContent = text;
     } else {
+      tr.insertCell().textContent = t.tokenMs > 0 ? "~" + (t.tokenOut / (t.tokenMs / 1000)).toFixed(0) : "n/a";
       tr.insertCell().textContent = t.input + " / " + t.output;
       tr.insertCell().textContent = t.unpriced ? "no price data" : t.cost.toFixed(6);
     }
   }
-  $("totals-note").textContent = anyHidden ? "Tokens and cost are hidden for open-weights models that run on your own hardware." : "";
+  const notes = ["Times are medians per turn. First text is measured in this browser from send to the first text event. Tokens/s is output tokens over the whole turn time, so tool calls lower it (approximate)."];
+  if (anyHidden) notes.push("Tokens, tokens/s and cost are hidden for open-weights models that run on your own hardware.");
+  $("totals-note").textContent = app.totals.size ? notes.join(" ") : "";
 }
 
 /* ------------------------------------------------------------------ one turn */
@@ -357,6 +165,7 @@ function onTurnEvent(ev, view, anchor) {
       { const info = modelInfo(ev.to); if (info && info.provider !== app.padProvider) frogTo(info.provider, "jump"); }
       break;
     case "text":
+      if (view.firstText == null) view.firstText = performance.now() - view.t0;
       view.text += ev.text; schedule(view); break;
     case "tool_use": {
       const d = document.createElement("details"); d.className = "tool";
@@ -393,13 +202,16 @@ function schedule(view) {
 function onMetrics(ev, view) {
   app.currentModel = ev.model;
   const parts = [(ev.latency_ms / 1000).toFixed(1) + " s", ev.messages + " messages in context"];
-  const t = app.totals.get(ev.model) || { turns: 0, input: 0, output: 0, cost: 0 };
+  const t = app.totals.get(ev.model) || { turns: 0, input: 0, output: 0, cost: 0, latency: [], firstText: [], tokenOut: 0, tokenMs: 0 };
   t.turns += 1;
+  t.latency.push(ev.latency_ms);
+  if (view.firstText != null) t.firstText.push(view.firstText);
   if (ev.show_tokens) {
     let i = 0, o = 0;
     // inputTokens excludes cached tokens; the price covers them, so the UI counts all input.
     for (const u of ev.usage_by_model || []) { i += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheWriteInputTokens || 0); o += u.outputTokens || 0; }
     t.input += i; t.output += o;
+    if (o > 0 && ev.latency_ms > 0) { t.tokenOut += o; t.tokenMs += ev.latency_ms; }
     // cost_usd is null when the price list has no entry for the model: say so, never show $0.
     if (ev.cost_usd == null) t.unpriced = true; else t.cost += ev.cost_usd;
     parts.push(i + " tokens in", o + " tokens out", ev.cost_usd == null ? "no price data" : "$" + ev.cost_usd.toFixed(6));
@@ -418,6 +230,7 @@ async function send(prompt) {
   setBusy(true); setStatus("Waiting for " + modelLabel(spec) + "\u2026");
   addUser(prompt);
   const view = newAgentCard(spec);
+  view.t0 = performance.now(); view.firstText = null;
   $("log").append(view.card); scrollDown();
   const anchor = view.card;
   try {
@@ -526,10 +339,8 @@ function showAuth() {
 /* ------------------------------------------------------------------ start */
 
 async function start() {
-  try {
-    const res = await fetch("config.json", { cache: "no-store" });
-    if (res.ok) app.cfg = { ...app.cfg, ...(await res.json()) };
-  } catch { /* no config.json: same-origin API, no auth */ }
+  net.status = setStatus;
+  await net.loadConfig();
 
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();

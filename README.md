@@ -1,24 +1,25 @@
 # Switch Models Mid-Conversation Without Losing Context: Strands Agents
 
-Switching an AI agent from one model provider to another usually means a new session and a lost conversation. This sample runs one [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent whose `ModelRouter` takes the model you pick on every turn, so OpenAI, Anthropic, Amazon Bedrock and Ollama answer the same conversation.
+Switching an AI agent from one model provider to another usually means a new session and a lost conversation. This sample runs one [Strands Agents](https://strandsagents.com/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) harness agent whose `ModelRouter` takes the model you pick on every turn, so every model answers the same conversation. It tests OpenAI, Anthropic, Amazon Bedrock and Ollama, and takes any other [provider Strands supports](https://strandsagents.com/docs/user-guide/sdk/model-providers/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), such as Gemini or Mistral through LiteLLM, as one line in the model allowlist ([how](01-agent/README.md#can-i-add-another-model-provider)).
 
-The agent is open source. It runs on a laptop, or as one container image (FastAPI, the agent and Ollama) that needs no AWS service. This repository deploys that image on AWS Lambda MicroVMs with OpenTofu; other container platforms are untested. It also runs the agent on AWS Lambda and Amazon Bedrock AgentCore Runtime with AWS CDK.
+The agent is open source. It runs on a laptop, or as one container image (FastAPI, the agent and Ollama) on the container infrastructure you choose; this repository deploys that image to AWS Lambda MicroVMs with OpenTofu, and other platforms are untested. AWS CDK deploys it to AWS Lambda or to Amazon Bedrock AgentCore Runtime, two separate options.
 
 > This is a demo, not a production product.
 
-The default `coding` pack makes it a coding assistant. To build another agent, add `@tool` files, `SKILL.md` skills or MCP servers to a pack: [How do I add a tool, a skill or an MCP server?](01-agent/README.md#how-do-i-add-a-tool-a-skill-or-an-mcp-server-without-changing-code)
+The default `coding` pack makes it a coding assistant. To build another agent, add `@tool` files, `SKILL.md` skills or MCP servers to a pack: [How do I add a tool, a skill or an MCP server?](#how-do-i-add-a-tool-a-skill-or-an-mcp-server)
 
 ## Projects
 
 | Project | What it is | Stack |
 |---|---|---|
 | [01-agent](./01-agent/) | The agent: model registry and router, three modes, the pack (tools, skills, MCP servers), sessions per user, the request contract, tests | ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white) ![Strands Agents](https://img.shields.io/badge/Strands_Agents-harness-006E34) |
-| [02-web](./02-web/) | Static web UI with no build step: chat, model picker, switch divider, tokens and cost per model, sign-in with Amazon Cognito | ![JavaScript](https://img.shields.io/badge/JavaScript-no_build-F7DF1E?logo=javascript&logoColor=black) ![Amazon Cognito](https://img.shields.io/badge/Amazon_Cognito-OIDC-DD344C) |
-| [03-open-source](./03-open-source/) | Open-source track: FastAPI, the agent and Ollama in one container image, run on a laptop or deployed with OpenTofu to AWS Lambda MicroVMs (one per user) | ![OpenTofu](https://img.shields.io/badge/OpenTofu-IaC-FFDA18?logo=opentofu&logoColor=black) ![Ollama](https://img.shields.io/badge/Ollama-open_weights-000000?logo=ollama) ![AWS Lambda MicroVMs](https://img.shields.io/badge/AWS_Lambda-MicroVMs-ED7100) |
-| [04-aws](./04-aws/) | AWS track with AWS CDK (Cloud Development Kit): Amazon API Gateway + AWS Lambda, and Amazon Bedrock AgentCore Runtime with Strands Box | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
+| [02-web](./02-web/) | Static web UI with no build step: chat, model picker, switch divider, response time, tokens and cost per model, a page that compares models on the same prompts, sign-in with Amazon Cognito | ![JavaScript](https://img.shields.io/badge/JavaScript-no_build-F7DF1E?logo=javascript&logoColor=black) ![Amazon Cognito](https://img.shields.io/badge/Amazon_Cognito-OIDC-DD344C) |
+| [03-open-source](./03-open-source/) | Open-source stack: FastAPI, the agent and Ollama in one container image for a laptop or your own container platform; deployed here with OpenTofu to AWS Lambda MicroVMs (one per user) | ![OpenTofu](https://img.shields.io/badge/OpenTofu-IaC-FFDA18?logo=opentofu&logoColor=black) ![Ollama](https://img.shields.io/badge/Ollama-open_weights-000000?logo=ollama) ![AWS Lambda MicroVMs](https://img.shields.io/badge/AWS_Lambda-MicroVMs-ED7100) |
+| [04-aws/02-lambda](./04-aws/02-lambda/) | AWS option 1 with AWS CDK (Cloud Development Kit): the agent in AWS Lambda behind Amazon API Gateway | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) |
+| [04-aws/03-agentcore](./04-aws/03-agentcore/) | AWS option 2 with AWS CDK: the agent in Amazon Bedrock AgentCore Runtime, each turn inside Strands Box. Both options share the sign-in and UI stack [04-aws/01-base](./04-aws/01-base/) | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
 | [05-evals](./05-evals/) | Experiments with the Strands Evals SDK: context after a model switch, tools per mode, tokens per mode | ![Strands Evals](https://img.shields.io/badge/Strands-Evals_SDK-545B64) |
 
-![One agent receives requests from three hosts: the open-source FastAPI server (on a laptop, or in a container image with Ollama, here AWS Lambda MicroVMs), AWS Lambda and Amazon Bedrock AgentCore Runtime. It calls OpenAI, Anthropic, Amazon Bedrock or Ollama on each turn, uses the pack's MCP servers, and keeps each user's conversation in storage](images/architecture.png)
+![One agent receives requests from three hosts: the open-source FastAPI server (on a laptop, or in a container image with Ollama, here AWS Lambda MicroVMs), AWS Lambda and Amazon Bedrock AgentCore Runtime. It calls OpenAI, Anthropic, Amazon Bedrock, Ollama or another provider through LiteLLM on each turn, uses the pack's MCP servers, and keeps each user's conversation in storage](images/architecture.png)
 
 ## What are the three modes?
 
@@ -43,6 +44,46 @@ Each mode is a different agent, built from the same pack (instructions, tools, s
 | Harness system prompt and built-in tools | yes | yes | no |
 | Tools the model sees with the coding pack | 10: `check_python_syntax`, the 7 MCP tools (next table), and the harness's `retrieve_context` and `manage_background_task` | 11: the 7 MCP tools, `skills`, `programmatic_tool_caller`, `retrieve_context`, `manage_background_task` (plus `read`, `write`, `edit`, `shell` inside Strands Box) | 8: `check_python_syntax` and the 7 MCP tools |
 
+### How much code does each agent take?
+
+One call each. The three agents share the model router, the pack's instructions and its MCP servers, and differ only in what they are given. A simplified version; `01-agent/model_swap/agent.py` adds sessions, memory and a few options:
+
+```python
+from strands import Agent
+from strands.tools.loader import load_tools_from_file_path
+from strands.tools.mcp import MCPClient
+from strands_harness import create_harness
+
+from model_swap.registry import build_router
+
+pack = "01-agent/packs/coding"
+router = build_router()  # one ModelRouter over the allowlisted models that have a credential
+instructions = open(f"{pack}/instructions.md").read()
+tools = load_tools_from_file_path(f"{pack}/tools/code.py")  # check_python_syntax
+mcp = f"{pack}/mcp.json"
+
+toolbox = create_harness(
+    model=router, instructions=instructions, tools=tools, mcp_servers=mcp, builtin_tools=[], skills=False
+)
+builder = create_harness(
+    model=router,
+    instructions=instructions,
+    mcp_servers=mcp,
+    builtin_tools=["programmatic_tool_caller"],
+    skills=f"{pack}/skills",
+)
+sdk = Agent(model=router, system_prompt=instructions, tools=[*tools, *MCPClient.load_servers(mcp)])
+
+# One conversation, two models: the second model answers from the first one's turn.
+toolbox(
+    "Is this valid Python? def avg(xs): return sum(xs) / len(xs",
+    invocation_state={"model_spec": "openai/gpt-6-luna"},
+)
+toolbox("Fix it in one line.", invocation_state={"model_spec": "anthropic/claude-haiku-5-5"})
+```
+
+`build_router()` returns a Strands `ModelRouter` whose strategy serves the model named in `invocation_state["model_spec"]` ([01-agent](01-agent/README.md#how-does-the-model-switch-work)). Everything else is the documented Strands API: [`create_harness`](https://strandsagents.com/docs/user-guide/harness/reference/configuration/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [`Agent`](https://strandsagents.com/docs/user-guide/sdk/quickstart/python/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and [`MCPClient.load_servers`](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-tools/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
+
 ### What tools, skills and MCP servers does the coding agent have?
 
 The default `coding` pack gives the agent:
@@ -55,7 +96,20 @@ The default `coding` pack gives the agent:
 | MCP server: DeepWiki (`https://mcp.deepwiki.com/mcp`) | ask about and read the wiki of a public GitHub repository (3 tools) | all three |
 | MCP server: Context7 (`https://mcp.context7.com/mcp`) | find a library and query its current documentation (2 tools) | all three |
 
-The three MCP servers are remote, public and need no credential; they receive the questions the agent sends them. They are listed in `01-agent/packs/coding/mcp.json`; remove an entry to drop one, or set `AGENT_MCP=off` to turn all of them off.
+The three MCP servers are remote, public and need no credential; they receive the questions the agent sends them. `AGENT_MCP=off` turns all of them off.
+
+### How do I add a tool, a skill or an MCP server?
+
+With files only, no change to the agent code. The next new conversation gets the change.
+
+| To add | Do this |
+|---|---|
+| A tool | A `.py` file in the pack's `tools/` with a `@tool` function: type hints and a docstring are what the model reads |
+| A skill | A folder in the pack's `skills/` with a `SKILL.md` (`name` and `description` in the frontmatter) |
+| An MCP server, connected by the agent | An entry in the pack's `mcp.json` (standard `mcpServers` format: `url`, optional `headers` or OAuth `auth`) |
+| An MCP server, through a gateway | A target in `03-open-source/gateway/config.yaml` for [agentgateway](https://agentgateway.dev/docs/standalone/latest/), on a laptop ([how](03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)) |
+
+Pack layout and rules: [01-agent](01-agent/README.md#how-do-i-add-a-tool-a-skill-or-an-mcp-server-without-changing-code). A new pack is a copy of a pack folder named by `AGENT_PACK_DIR`; `01-agent/packs/travel` is a second example.
 
 ### How many tokens does each mode use?
 
@@ -106,14 +160,14 @@ The agent's model is a `ModelRouter` whose candidates are the allowlisted models
 
 ## Which deployment should I pick?
 
-The AWS track in [04-aws](./04-aws/) deploys the agent with AWS CDK. This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda.
+Each row is a separate deployment of the same agent. The two AWS options in [04-aws](./04-aws/) use AWS CDK and share its base stack. This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda.
 
 | Deployment | Folder | Sign-in | Streams | Open-weights model | Good for |
 |---|---|---|---|---|---|
-| Laptop (FastAPI) | [03-open-source/server](./03-open-source/server/) | none (local) | yes (server-sent events, SSE) | Ollama on your machine | trying the sample |
+| Laptop or your own container platform (FastAPI) | [03-open-source](./03-open-source/) | none: add your own in front | yes (server-sent events, SSE) | Ollama next to the agent | trying the sample, your own infrastructure |
 | Amazon API Gateway + AWS Lambda | [04-aws/02-lambda](./04-aws/02-lambda/) | Amazon Cognito, access token | no: one JSON answer, 29 s limit | none | short turns, pay per request |
 | Amazon Bedrock AgentCore Runtime | [04-aws/03-agentcore](./04-aws/03-agentcore/) | Amazon Cognito, JWT authorizer | yes (SSE) | none | long turns, file and shell tools inside Strands Box |
-| AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
+| The same container image on AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
 
 ## How is access secured?
 

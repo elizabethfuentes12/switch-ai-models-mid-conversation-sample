@@ -165,7 +165,7 @@ Only the ones in the server-side allowlist, `model_swap/models.json` or the file
 | `bedrock/us.amazon.nova-2-lite-v1:0`, `bedrock/openai.gpt-oss-120b-1:0` | `managed` |
 | `ollama/qwen3:4b` | `local` |
 
-Models labeled `managed` run on Amazon Bedrock; `local` runs on your Ollama (see the [root FAQ](../README.md#why-is-amazon-bedrock-gpt-oss-120b-labeled-managed)). A model is usable when its credential or host exists: the API key for `openai` and `anthropic`, `BEDROCK_ENABLED` for `bedrock` (IAM decides the access), a pulled model on the Ollama server for `ollama`. `run_turn` rejects an unlisted model (`ModelNotAllowed`) and an unusable one (`ModelUnavailable`) before the agent runs. The four providers are the ones `live_swap.py` ran against; add a fifth only with a `live_swap.py` run that includes it.
+Models labeled `managed` run on Amazon Bedrock; `local` runs on your Ollama (see the [root FAQ](../README.md#why-is-amazon-bedrock-gpt-oss-120b-labeled-managed)). A model is usable when its credential or host exists: the API key for `openai` and `anthropic`, `BEDROCK_ENABLED` for `bedrock` (IAM decides the access), a pulled model on the Ollama server for `ollama`, the key named in `key` (and the `litellm` extra) for `litellm`. `run_turn` rejects an unlisted model (`ModelNotAllowed`) and an unusable one (`ModelUnavailable`) before the agent runs.
 
 ## Where is the conversation stored, and who can read it?
 
@@ -255,6 +255,8 @@ No variable is required except one provider credential or host.
 | `AGENT_PACK` | `coding` | Pack folder name under `01-agent/packs/` |
 | `AGENT_PACK_DIR` | unset | Any pack folder; wins over `AGENT_PACK` |
 | `AGENT_MCP` | `on` | `off` skips the pack's MCP servers |
+| `AGENT_MCP_CONFIG` | unset | An `mcpServers` file that replaces the pack's `mcp.json`, such as `03-open-source/gateway/mcp.json` for agentgateway ([03-open-source](../03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)) |
+| `MCP_GATEWAY_URL` | unset | Read by `03-open-source/gateway/mcp.json`: the gateway's MCP endpoint |
 | `AGENT_SANDBOX` | unset | `box` gives builder mode `read`, `write`, `edit`, `shell`; set it only inside Strands Box |
 | `SESSION_STORE` | `memory` | `memory`, `file` or `dynamodb` |
 | `AGENT_STATE_DIR` | `./.agent` | Folder for `file` storage |
@@ -289,7 +291,13 @@ No variable is required except one provider credential or host.
 
 ### Can I add another model provider?
 
-Add a builder to `_BUILDERS` in `model_swap/registry.py`, an entry to the allowlist, and a `live_swap.py` run that includes it. The sample claims only the four providers it tested.
+Yes, through [LiteLLM](https://strandsagents.com/docs/user-guide/sdk/model-providers/litellm/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), with no code change. Add `--extra litellm` to the `uv sync` command, add the model to the allowlist with `litellm/` before [LiteLLM's model id](https://docs.litellm.ai/docs/providers), and name the variable or Secrets Manager key that holds its API key:
+
+```json
+{"spec": "litellm/gemini/gemini-3.8-flash", "label": "Gemini 3.8 Flash", "kind": "api", "key": "GEMINI_API_KEY"}
+```
+
+Set `GEMINI_API_KEY` in the environment, or add it to the JSON secret named by `PROVIDER_KEYS_SECRET`. The model shows as unavailable until the key exists. It joins the same conversation as the other models (checked on 2026-12-28: `live_swap.py --models` with `litellm/openai/...` and `litellm/anthropic/...` mixed with the native `openai/...`, three modes, allowlist from `MODEL_ALLOWLIST_FILE`). The container image and the AWS zips install no `litellm` extra; add it to `03-open-source/microvm/Dockerfile` or `04-aws/scripts/build-lambda-zip.sh` to use these entries there. A provider LiteLLM does not cover needs a builder in `_BUILDERS` in `model_swap/registry.py`.
 
 ### Does the new model receive the earlier messages?
 

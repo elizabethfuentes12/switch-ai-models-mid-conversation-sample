@@ -73,9 +73,19 @@ def _pack_tools(pack: Path) -> list:
 
 
 def _mcp_config(pack: Path) -> str | None:
-    """The pack's ``mcp.json``, unless ``AGENT_MCP=off`` (no egress, or offline tests)."""
+    """The MCP servers file: ``AGENT_MCP_CONFIG`` if set, else the pack's ``mcp.json``. None with ``AGENT_MCP=off``.
+
+    ``AGENT_MCP_CONFIG`` points the agent at a gateway without changing the pack. ``load_servers`` reads
+    the file (``${VAR}`` interpolation, missing file); the gateway entry sets ``"continue_on_error": false``
+    so an unset variable or a gateway that is down fails the build instead of dropping the tools.
+    """
+    if os.environ.get("AGENT_MCP", "on") == "off":
+        return None
+    override = os.environ.get("AGENT_MCP_CONFIG")
+    if override:
+        return str(Path(override).expanduser().resolve())
     config = pack / "mcp.json"
-    return str(config) if config.is_file() and os.environ.get("AGENT_MCP", "on") != "off" else None
+    return str(config) if config.is_file() else None
 
 
 def _builder_tools() -> list[str]:

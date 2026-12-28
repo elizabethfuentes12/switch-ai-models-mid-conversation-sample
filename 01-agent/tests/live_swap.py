@@ -71,7 +71,7 @@ def _http(url: str):
 
     async def send(session: str, prompt: str, mode: str, spec: str) -> list[dict]:
         body = {"session_id": session, "prompt": prompt, "mode": mode, "model": spec}
-        if "bedrock-agentcore" in url:  # same runtime session, same microVM workspace (see 02-web/app.js)
+        if "bedrock-agentcore" in url:  # same runtime session, same microVM workspace (see 02-web/client.js)
             body_headers = {**headers, "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session.ljust(33, "0")}
         else:
             body_headers = headers

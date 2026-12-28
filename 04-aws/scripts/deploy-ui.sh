@@ -29,7 +29,7 @@ DIST=$(out ModelSwapBase UiDistributionId)
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 # Only what the page loads: the README, the demo recorder and anything else in 02-web stay unpublished.
-cp 02-web/index.html 02-web/app.js 02-web/style.css "$TMP/"
+cp 02-web/{index.html,client.js,app.js,compare.html,compare.js,style.css} "$TMP/"
 $PY - "$TMP/config.json" "$TARGET" <<'PYEOF'
 import json, sys
 sys.path.insert(0, "04-aws/scripts")

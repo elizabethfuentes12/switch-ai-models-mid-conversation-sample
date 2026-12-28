@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tools": {
+      "url": "${MCP_GATEWAY_URL}",
+      "auto_reconnect": true,
+      "continue_on_error": false
+    }
+  }
+}

@@ -29,6 +29,7 @@ flowchart LR
 ## Key files
 
 - `server/app.py`: only calls `model_swap.api.handle`. Owner is `local` on a laptop; in a MicroVM `AGENT_OWNER=""` and the `run` hook sets it once (turns get 503 until then).
+- `gateway/`: `config.yaml` for agentgateway v1.8.1 (MCP servers as targets, loopback only, admin UI off, the AWS Knowledge two-tool allow-list as an `mcpAuthorization` rule) and `mcp.json` (one entry, `url: ${MCP_GATEWAY_URL}`) that `AGENT_MCP_CONFIG` points the agent at. `scripts/gateway.sh` downloads the pinned release, checks its sha256 and runs it.
 - `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process).
 - `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put).
 - `opentofu/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
@@ -44,6 +45,8 @@ AWS_PROFILE=<your-profile> 03-open-source/scripts/check-denials.sh  # 7 checks
 03-open-source/scripts/users.sh add|delete <email>                  # no password, emailed code
 03-open-source/scripts/users.sh test-token <name>                   # prints an access token; never paste it
 uv run --project 01-agent uvicorn --env-file .env --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
+03-open-source/scripts/gateway.sh   # MCP servers behind agentgateway; then start the server with
+                                    # AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp
 cd 03-open-source/opentofu && tofu fmt -check && tofu validate
 ```
 
@@ -67,6 +70,9 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 - Provider keys: `TF_VAR_provider_keys` (ephemeral) into `secret_string_wo`; raise `provider_keys_version` (`PROVIDER_KEYS_VERSION`) to write new ones. No `-target` in the deploy: the SES wait is a precondition on the pool.
 - A user created before the passwordless change keeps a password: delete and re-add it.
 - `users.sh test-token` keeps the `<name>/test-users` secret outside OpenTofu; delete it by hand on teardown.
+- agentgateway target names: letters and digits only. A `-` ends up in the tool name (`tools_<target>_<tool>`), and code from `programmatic_tool_caller` cannot call it.
+- `gateway/mcp.json` sets `"continue_on_error": false`: an unset `MCP_GATEWAY_URL` or a gateway that is down fails the turn (the harness default would drop the MCP tools silently). Do not add a check for it in `agent.py`; `MCPClient.load_servers` does it.
+- Open conversations keep their tool list after a gateway reload; `runner.describe_agent` (the page's side panel) is cached per process.
 - Conversations live on the MicroVM disk (`SESSION_STORE=file`, `MEMORY_STORE=file`) and end with the MicroVM (at most 8 h).
 
 ## Boundaries

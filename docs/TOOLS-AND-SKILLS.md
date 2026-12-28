@@ -112,7 +112,7 @@ Other facts:
 |---|---|
 | `tools/code.py` | `check_python_syntax(code)`: parses with `ast.parse`, never runs the code; returns `valid`, and on error `line`, `column`, `message` |
 | `skills/` | seven: `python`, `typescript`, `rust`, `code-review`, `write-tests`, `debug-error`, `commit-message`, trimmed to the [agentskills.io best practices](https://agentskills.io) |
-| `mcp.json` | AWS Knowledge (filtered to `aws___search_documentation` and `aws___read_documentation`), DeepWiki, Context7; all with `auto_reconnect`. They are third-party hosts that receive the developer's questions: delete an entry to drop one |
+| `mcp.json` | AWS Knowledge (filtered to `aws___search_documentation` and `aws___read_documentation`), DeepWiki, Context7; all with `auto_reconnect`. They are third-party hosts that receive the developer's questions: delete an entry to drop one. `AGENT_MCP_CONFIG` can replace this file with a gateway; the tools are then named `tools_<target>_<tool>` ([03-open-source](../03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)) |
 
 The travel pack has one tool, `trip_dates(start_date, nights)` (calendar arithmetic, no outside data),
 and two skills, `trip-itinerary` and `budget-check`.

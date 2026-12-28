@@ -1,5 +1,6 @@
 """Adding a tool file or a skill folder changes the agent with no code change."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import collect
 from model_swap.agent import _mcp_config, build_agent, pack_dir
+from strands.tools.mcp import MCPClient
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
 TRAVEL, CODING = PACKS / "travel", PACKS / "coding"
@@ -43,6 +45,30 @@ def test_coding_pack_tool_and_mcp_config(fakes, monkeypatch):
     monkeypatch.setenv("AGENT_MCP", "on")
     assert _mcp_config(CODING) == str(CODING / "mcp.json")
     assert _mcp_config(TRAVEL) is None  # no mcp.json
+
+
+GATEWAY_MCP = Path(__file__).resolve().parents[2] / "03-open-source" / "gateway" / "mcp.json"
+
+
+def test_agent_mcp_config_points_at_the_gateway(fakes, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP", "on")
+    monkeypatch.setenv("AGENT_MCP_CONFIG", str(GATEWAY_MCP))
+    assert _mcp_config(CODING) == str(GATEWAY_MCP)  # overrides the pack's mcp.json
+    # The gateway entry opts out of continue_on_error: an unset MCP_GATEWAY_URL fails the build.
+    monkeypatch.delenv("MCP_GATEWAY_URL", raising=False)
+    with pytest.raises(ValueError, match="MCP_GATEWAY_URL"):
+        MCPClient.load_servers(_mcp_config(CODING), continue_on_error=True)
+    monkeypatch.setenv("AGENT_MCP", "off")
+    assert _mcp_config(CODING) is None  # off wins over the override
+
+
+def test_gateway_allow_list_matches_the_pack():
+    # The gateway's mcpAuthorization rule restates the pack's tool_filters for AWS Knowledge.
+    pack = json.loads((CODING / "mcp.json").read_text())["mcpServers"]["aws_knowledge"]["tool_filters"][
+        "allowed"
+    ]
+    rule = (GATEWAY_MCP.parent / "config.yaml").read_text()
+    assert re.findall(r'"(aws___\w+)"', rule) == pack
 
 
 @pytest.mark.parametrize(

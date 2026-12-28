@@ -86,6 +86,15 @@ def redact_value(value):
 _installed = False
 
 
+def _plain_args(args: object) -> bool:
+    """A tuple of strings, numbers and None: each string can be masked on its own and the tuple kept."""
+    return (
+        isinstance(args, tuple)
+        and bool(args)
+        and all(a is None or isinstance(a, (str, int, float)) for a in args)
+    )
+
+
 def install_log_redaction() -> None:
     """Mask credentials in every log record of the process, whichever logger or handler emits it.
 
@@ -105,7 +114,12 @@ def install_log_redaction() -> None:
     def factory(*args, **kwargs) -> logging.LogRecord:
         record = create(*args, **kwargs)
         try:
-            record.msg, record.args = redact(record.getMessage()), ()
+            if _plain_args(record.args):
+                # Keep the arguments: some formatters read them (uvicorn's access log unpacks five).
+                record.msg = redact(str(record.msg))
+                record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
+            else:
+                record.msg, record.args = redact(record.getMessage()), ()
         except Exception:  # noqa: BLE001 - a malformed record must still be logged, not raise here
             record.msg, record.args = redact(str(record.msg)), ()
         if record.exc_info and record.exc_info[0] is not None:

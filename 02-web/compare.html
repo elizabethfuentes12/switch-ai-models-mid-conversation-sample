@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Same policy as index.html: scripts and styles from this origin only, API calls to this origin or the AWS hosts. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Compare models in depth</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="client.js" defer></script>
+<script src="compare.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#cmp-form">Skip to the form</a>
+<header class="top">
+  <p class="eyebrow">Open source sample</p>
+  <h1>Compare models in depth</h1>
+  <p class="sub">Run the same prompts on several models, each call in its own new session, and compare time, tokens, cost and tool use.</p>
+  <div class="top-controls">
+    <a class="toplink" href="./">Back to the chat</a>
+    <span id="auth-box" hidden><span id="auth-state"></span> <button type="button" id="auth-button">Sign in</button></span>
+  </div>
+</header>
+
+<main class="cmp">
+  <section aria-labelledby="h-setup">
+    <h2 id="h-setup">Setup</h2>
+    <form id="cmp-form">
+      <div class="row">
+        <label for="mode">Mode</label>
+        <select id="mode">
+          <option value="toolbox">Toolbox (tools)</option>
+          <option value="builder">Builder (skills)</option>
+          <option value="sdk">SDK agent</option>
+        </select>
+        <label for="runs">Runs per model and prompt (1 to 5)</label>
+        <input id="runs" type="number" min="1" max="5" value="1">
+        <label for="conc">At the same time</label>
+        <select id="conc"><option>1</option><option selected>2</option><option>3</option></select>
+      </div>
+      <fieldset>
+        <legend>Models</legend>
+        <div id="models" class="models"><span class="note">Loading models...</span></div>
+      </fieldset>
+      <div>
+        <label for="prompts">Prompts, one per line (up to 10)</label>
+        <textarea id="prompts" rows="4" maxlength="4000"></textarea>
+      </div>
+      <p id="warn" class="warn" role="note"></p>
+      <div class="row">
+        <label><input type="checkbox" id="ack"> I understand this calls real models and costs money.</label>
+        <button type="submit" id="run" disabled>Run</button>
+        <button type="button" id="stop" hidden>Stop after the running calls</button>
+      </div>
+      <p id="status" class="status" role="status"></p>
+      <progress id="progress" class="progress" value="0" max="1" aria-label="Progress" hidden></progress>
+    </form>
+  </section>
+
+  <section id="results" aria-labelledby="h-results" hidden>
+    <h2 id="h-results">Results</h2>
+    <p id="runmeta" class="meta"></p>
+    <div class="row">
+      <button type="button" id="dl-json">Download JSON</button>
+      <button type="button" id="dl-csv">Download CSV</button>
+    </div>
+    <h3>Summary per model</h3>
+    <div class="tablewrap"><table id="summary"></table></div>
+    <h3>Median time per answer</h3>
+    <div id="chart-latency" class="bars" role="list" aria-label="Median time per answer, by model"></div>
+    <h3>Cost per answer (average, USD)</h3>
+    <div id="chart-cost" class="bars alt" role="list" aria-label="Average cost per answer, by model"></div>
+    <h3>Detail per prompt</h3>
+    <div id="detail"></div>
+  </section>
+</main>
+</body>
+</html>

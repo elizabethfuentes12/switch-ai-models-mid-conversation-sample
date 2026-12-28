@@ -14,7 +14,6 @@ one process per container).
 
 ``WEB_DIR`` (default ``02-web`` next to this folder's parent) is served at ``/`` when it exists, with
 ``app.frontend()`` (https://fastapi.tiangolo.com/tutorial/frontend/): path operations first, then files.
-The images copy only ``index.html``, ``app.js``, ``style.css`` and ``config.json`` into it.
 Authentication is the deployment's job and sits in front of this process (03-open-source/README.md).
 
 Whose conversations these are (``owner``): on a laptop the single user ``local``. In a Lambda MicroVM the

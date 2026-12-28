@@ -242,13 +242,17 @@ def overview() -> Diagram:
         210,
         60,
     )
-    d.group("Model providers", "#FF8000", 820, 10, 300, 600)
+    d.group("Model providers", "#FF8000", 820, 10, 300, 700)
     models = [
         d.brand("OpenAI", "openai", 940, rows[0]),
         d.brand("Anthropic", "anthropic", 940, rows[1]),
         d.aws("Amazon Bedrock<div>Nova, gpt-oss-120b</div>", "bedrock", AI, 940, rows[2]),
         d.brand("Ollama<div>open weights you host</div>", "ollama", 940, rows[3]),
     ]
+    # Any other provider LiteLLM supports, one allowlist line each (registry.py, _litellm).
+    more = d.brand("", "googlegemini", 915, 615, 40)
+    d.brand("", "mistralai", 975, 615, 40)
+    d.note("Gemini, Mistral and more<div>through LiteLLM</div>", 880, 662, 180, 36)
     store = d.box(
         "The conversation, per user<div>in-process memory, a file, or Amazon DynamoDB</div>",
         495,
@@ -269,12 +273,20 @@ def overview() -> Diagram:
         )
     for m, y in zip(models, rows):
         d.edge(box, m, MODEL, exit_=f"exitX=1;exitY={(y + 30 - 10) / 600:.4f};", entry="entryX=0;entryY=0.5;")
+    d.edge(
+        box,
+        more,
+        MODEL,
+        exit_="exitX=1;exitY=0.95;",
+        entry="entryX=0;entryY=0.5;",
+        points=[(790, 580), (790, 635)],
+    )
     d.edge(box, store, STATE, both=True, exit_="exitX=0.5;exitY=1;", entry="entryX=0.5;entryY=0;")
     mcp = d.brand(
         "MCP servers of the pack<div>AWS Knowledge, DeepWiki, Context7</div>",
         "modelcontextprotocol",
-        940,
-        660,
+        280,
+        680,
         50,
     )
     d.edge(
@@ -282,11 +294,11 @@ def overview() -> Diagram:
         mcp,
         TOOLS,
         both=True,
-        exit_="exitX=1;exitY=0.97;",
-        entry="entryX=0;entryY=0.5;",
-        points=[(780, 592), (780, 685)],
+        exit_="exitX=0;exitY=0.98;",
+        entry="entryX=0.5;entryY=0;",
+        points=[(470, 598), (470, 645), (305, 645)],
     )
-    d.legend(100, 790, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[6]])
+    d.legend(100, 800, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[6]])
     return d
 
 
@@ -315,7 +327,7 @@ def agent() -> Diagram:
     d.note("The pack (packs/&lt;name&gt;/)", 760, 260, 160)
     d.brand("@tool<div>functions</div>", "python", 720, 295, 44)
     d.brand("Skills<div>SKILL.md</div>", "markdown", 818, 295, 44)
-    d.brand("MCP servers<div>mcp.json</div>", "modelcontextprotocol", 916, 295, 44)
+    d.brand("MCP servers<div>mcp.json</div><div>or a gateway</div>", "modelcontextprotocol", 916, 295, 44)
     d.box(
         "toolbox: harness + tools + MCP<div>builder: harness + skills + MCP</div><div>sdk: strands.Agent + tools + MCP</div>",
         710,
@@ -324,12 +336,13 @@ def agent() -> Diagram:
         64,
     )
     d.group("Candidates from the allowlist (models.json)", "#FF8000", 1030, 40, 300, 480)
-    rows = [80, 190, 300, 410]
+    rows = [85, 170, 255, 340, 430]
     cands = [
         d.brand("OpenAIResponsesModel", "openai", 1150, rows[0]),
         d.brand("AnthropicModel", "anthropic", 1150, rows[1]),
         d.aws("BedrockModel", "bedrock", AI, 1150, rows[2]),
         d.brand("OllamaModel (num_ctx 16384)", "ollama", 1150, rows[3]),
+        d.box("LiteLLMModel<div>Gemini, Mistral and more</div>", 1080, rows[4] + 5, 200, 50),
     ]
     st = d.box(
         "Session manager + storage<div>sessions/&lt;user&gt;/ and memory user-&lt;user&gt;</div><div>SESSION_STORE: memory (default), file, dynamodb</div>",
@@ -378,9 +391,7 @@ def web() -> Diagram:
     lap = d.brand("Laptop: FastAPI serves 02-web<div>and the agent, no sign-in</div>", "fastapi", 0, 470, 60)
     d.region("AWS Cloud", 110, 0, 860, 640)
     cf = d.aws("Amazon CloudFront", "cloudfront", NETWORK, 220, 60)
-    s3 = d.aws(
-        "Amazon S3<div>index.html, app.js,</div><div>style.css, config.json</div>", "s3", STORAGE, 440, 60
-    )
+    s3 = d.aws("Amazon S3<div>page files,</div><div>config.json</div>", "s3", STORAGE, 440, 60)
     cg = d.aws("Amazon Cognito<div>managed login (code + PKCE)</div>", "cognito", SECURITY, 220, 250)
     bk = d.aws(
         "MicroVM broker<div>API Gateway HTTP API + AWS Lambda</div><div>access token in; MicroVM id + token out</div>",
@@ -507,11 +518,18 @@ def open_source() -> Diagram:
     ]
     for target, y, flow in ((cf, 70, REQUEST), (gw, 250, REQUEST), (cg, 870, AUTH)):
         d.edge(u, target, flow, points=[(160, 430), (160, y)], entry="entryX=0;entryY=0.5;")
-    d.note("Cognito<div>access token</div>", 168, 206, 84, 30)
+    d.note("Cognito<div>access token</div>", 62, 206, 84, 30)
     d.edge(gw, bk, REQUEST)
     d.edge(bk, db, STATE, both=True)
-    d.edge(bk, vm, REQUEST, exit_="exitX=0.5;exitY=1;", entry=f"entryX={(510 - 230) / 720:.4f};entryY=0;")
-    d.note("RunMicrovm", 515, 320, 80)
+    d.edge(
+        bk,
+        vm,
+        REQUEST,
+        exit_="exitX=1;exitY=0.8;",
+        entry=f"entryX={(570 - 230) / 720:.4f};entryY=0;",
+        points=[(570, 268)],
+    )
+    d.note("RunMicrovm", 575, 320, 80)
     d.edge(
         bk,
         u,
@@ -553,9 +571,9 @@ def open_source() -> Diagram:
         disk,
         STATE,
         both=True,
-        exit_="exitX=1;exitY=0.95;",
+        exit_="exitX=1;exitY=0.7;",
         entry="entryX=0;entryY=0.5;",
-        points=[(600, 487), (600, 595)],
+        points=[(600, 472), (600, 595)],
     )
     d.edge(
         ag,
@@ -570,9 +588,9 @@ def open_source() -> Diagram:
         mcp,
         TOOLS,
         both=True,
-        exit_="exitX=0.75;exitY=1;",
+        exit_="exitX=1;exitY=0.95;",
         entry="entryX=0;entryY=0.5;",
-        points=[(525, 520), (525, 800), (1000, 800), (1000, 865)],
+        points=[(590, 487), (590, 800), (1000, 800), (1000, 865)],
     )
     d.edge(cg, ses, AUTH)
     d.legend(110, 990, [LEGEND[0], LEGEND[1], LEGEND[2], LEGEND[3]])

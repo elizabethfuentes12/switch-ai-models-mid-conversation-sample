@@ -33,6 +33,24 @@ def test_child_logger_args_dict_args_and_traceback_are_masked():
     assert text.count("***") >= 3
 
 
+def test_plain_args_are_kept_for_formatters_that_read_them():
+    """uvicorn's access formatter unpacks record.args (five values); masking must not empty them."""
+    secrets.install_log_redaction()
+    logger, _out = _capture("uvicorn.access.test")
+    record = logger.makeRecord(
+        logger.name,
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1", "POST", f"/invocations?k={FAKE_KEY}", "1.1", 200),
+        None,
+    )
+    client, method, path, version, status = record.args
+    assert (client, method, version, status) == ("127.0.0.1:1", "POST", "1.1", 200)
+    assert FAKE_KEY not in path and FAKE_KEY not in record.getMessage()
+
+
 def test_resolved_secret_of_any_shape_is_masked(monkeypatch):
     value = "plain-" + "z" * 20
     monkeypatch.setenv("OPENAI_API_KEY", value)

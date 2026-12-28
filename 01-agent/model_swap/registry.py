@@ -9,8 +9,8 @@ invocation names the one to serve it in ``invocation_state["model_spec"]``. That
 choose a model per invocation, with the conversation staying on the agent
 (https://strandsagents.com/docs/user-guide/sdk/model-providers/model-routing/).
 
-Providers are the four the sample tests for real: ``openai``, ``anthropic`` (API keys),
-``bedrock`` (IAM, no key) and ``ollama`` (open weights you run). Each builder is the provider's
+Providers: ``openai``, ``anthropic`` (API keys), ``bedrock`` (IAM, no key), ``ollama`` (open weights you run)
+and ``litellm`` (any provider LiteLLM supports, with the key the allowlist entry names in ``key``). Each builder is the provider's
 documented Strands constructor (https://strandsagents.com/docs/user-guide/sdk/model-providers/).
 
 Kinds: ``api`` (hosted, per-token price), ``managed`` (Amazon Bedrock), ``local`` (open weights
@@ -19,6 +19,7 @@ on hardware you control; the UI hides tokens because there is no per-token price
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from collections.abc import Callable
@@ -48,6 +49,7 @@ class ModelInfo:
     spec: str
     label: str
     kind: str  # api | managed | local
+    key: str | None = None  # litellm only: the variable or secret key that holds the API key
 
     @property
     def provider(self) -> str:
@@ -66,7 +68,9 @@ class ModelInfo:
 def _read_allowlist(path: str) -> tuple[str, tuple[ModelInfo, ...]]:
     data = json.loads(Path(path).read_text())
     models = tuple(
-        ModelInfo(spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api"))
+        ModelInfo(
+            spec=m["spec"], label=m.get("label", m["spec"]), kind=m.get("kind", "api"), key=m.get("key")
+        )
         for m in data["models"]
     )
     return data.get("default", models[0].spec), models
@@ -124,6 +128,8 @@ def is_available(info: ModelInfo, ollama_models: set[str] | None = None) -> bool
         return os.environ.get("BEDROCK_ENABLED", "").lower() in {"1", "true", "yes"}
     if info.provider == "ollama":
         return info.name in (_ollama_models() if ollama_models is None else ollama_models)
+    if info.provider == "litellm":
+        return bool(info.key) and has_secret(info.key) and importlib.util.find_spec("litellm") is not None
     return False
 
 
@@ -145,9 +151,10 @@ def public_listing() -> list[dict[str, Any]]:
 
 
 def _key(info: ModelInfo) -> str:
-    key = get_secret(_KEYS[info.provider])
+    name = info.key or _KEYS[info.provider]
+    key = get_secret(name)
     if not key:
-        raise ModelUnavailable(f"{info.provider}: credential {_KEYS[info.provider]} is not set")
+        raise ModelUnavailable(f"{info.provider}: credential {name} is not set")
     return key
 
 
@@ -203,11 +210,25 @@ def _ollama(info: ModelInfo) -> Model:  # Ollama has no prompt caching
     return OllamaModel(_ollama_host(), model_id=info.name, options={"num_ctx": num_ctx})
 
 
+def _litellm(info: ModelInfo) -> Model:
+    # Any provider LiteLLM supports, named in the spec after "litellm/" (for example
+    # litellm/gemini/gemini-3.8-flash), with the API key the allowlist entry names in "key"
+    # (https://strandsagents.com/docs/user-guide/sdk/model-providers/litellm/, provider ids:
+    # https://docs.litellm.ai/docs/providers). Needs the `litellm` extra.
+    from strands.models import CacheConfig
+    from strands.models.litellm import LiteLLMModel
+
+    return LiteLLMModel(
+        client_args={"api_key": _key(info)}, model_id=info.name, cache_config=CacheConfig(strategy="auto")
+    )
+
+
 _BUILDERS: dict[str, Callable[[ModelInfo], Model]] = {
     "openai": _openai,
     "anthropic": _anthropic,
     "bedrock": _bedrock,
     "ollama": _ollama,
+    "litellm": _litellm,
 }
 
 

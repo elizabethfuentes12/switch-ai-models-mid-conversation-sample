@@ -38,7 +38,7 @@ change-model-same-context-sample/
 │   ├── tests/             offline pytest suite, live_swap.py, live_core.py, show_agent.py
 │   └── images/            diagram of the agent
 │
-├── 02-web/                static UI (index.html, app.js, style.css, config.json), no build step
+├── 02-web/                static UI (chat and compare pages, config.json), no build step
 │   ├── demo/              record_demo.py, records the README GIFs
 │   └── images/            diagram of the UI
 │
@@ -46,8 +46,9 @@ change-model-same-context-sample/
 │   ├── server/            FastAPI adapter (also the local server)
 │   ├── microvm/           what runs inside each MicroVM: Dockerfile, main.py (lifecycle hooks), start.sh
 │   ├── broker/            handler.py: Lambda behind an API Gateway HTTP API that runs one MicroVM per user
-│   ├── opentofu/   OpenTofu: Cognito, SES, broker, MicroVM image, CloudFront + S3 for the UI
-│   ├── scripts/           state-bucket.sh, package.sh, deploy-microvm.sh, check-denials.sh, users.sh
+│   ├── gateway/           config.yaml, mcp.json: agentgateway in front of the MCP servers (laptop only)
+│   ├── opentofu/          OpenTofu: Cognito, SES, broker, MicroVM image, CloudFront + S3 for the UI
+│   ├── scripts/           state-bucket.sh, package.sh, deploy-microvm.sh, check-denials.sh, users.sh, gateway.sh
 │   └── images/            diagram of the track
 │
 ├── 04-aws/                AWS services with the CDK
@@ -130,7 +131,9 @@ modes and `MCPClient.load_servers(...)` with the same options in SDK mode
 default coding pack connects three remote servers that need no credential: AWS Knowledge (filtered
 to its search and read tools), DeepWiki and Context7. They are third-party hosts that receive the
 developer's questions; delete an entry from `mcp.json` to drop one. `AGENT_MCP=off` disables all of
-them (no egress, offline tests).
+them (no egress, offline tests). `AGENT_MCP_CONFIG` names another `mcpServers` file instead: the open-source
+track's `03-open-source/gateway/mcp.json` has one entry, agentgateway on a laptop's loopback, which serves the same three
+servers from its own config ([03-open-source](../03-open-source/README.md#how-do-i-put-the-mcp-servers-behind-agentgateway)); the MicroVM image and the AWS stacks do not include it.
 
 ### Running code
 
@@ -261,7 +264,7 @@ of the sample needs them: `model_switched`, `metrics` and `error` (so a stream a
 
 | File | What it does | Why it earns its place |
 |---|---|---|
-| `model_swap/registry.py` | allowlist (`models.json`, read once per path) and `spec -> Model` builders for OpenAI, Anthropic, Bedrock and Ollama, each built once per process, with the same classes and prompt-caching settings `create_harness` picks for a `provider/name` string; Ollama availability comes from the `ollama` client that `OllamaModel` uses, default host `127.0.0.1`, `num_ctx` set because Ollama's default context is small ([Ollama context length](https://docs.ollama.com/context-length)); Bedrock gets no `region_name`, `BedrockModel` resolves it | the browser must never name an arbitrary model id; a `ModelRouter` takes `Model` instances and the harness keeps its string resolver private; also holds `UserChoice` and `build_router`. Providers not tested for real were removed |
+| `model_swap/registry.py` | allowlist (`models.json`, read once per path) and `spec -> Model` builders for OpenAI, Anthropic, Bedrock, Ollama and LiteLLM (any other provider LiteLLM supports, with the key the entry names), each built once per process, with the same classes and prompt-caching settings `create_harness` picks for a `provider/name` string; Ollama availability comes from the `ollama` client that `OllamaModel` uses, default host `127.0.0.1`, `num_ctx` set because Ollama's default context is small ([Ollama context length](https://docs.ollama.com/context-length)); Bedrock gets no `region_name`, `BedrockModel` resolves it | the browser must never name an arbitrary model id; a `ModelRouter` takes `Model` instances and the harness keeps its string resolver private; also holds `UserChoice` and `build_router` |
 | `model_swap/secrets.py` | one place that reads credentials (environment, then the Secrets Manager secret), `redact` and `install_log_redaction` | credentials come from the environment or Secrets Manager depending on the target; logs and events must not carry them. Strands does not redact its own logs or traces ([PII redaction](https://strandsagents.com/docs/user-guide/sdk/safety-security/pii-redaction/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), so a logging record factory masks every log record of the process, children and later handlers included |
 | `model_swap/state.py` | `SESSION_STORE` and `MEMORY_STORE` env vars to an SDK `Storage`, every key scoped to the user (`sessions/<user_id>/`); `memory_option(user_id)` gives each user one `FileMemoryStore` `user-<user_id>` (key-aware extraction); memory is off until `MEMORY_STORE` is set; optional DynamoDB expiry `STATE_TTL_DAYS` | selects among SDK classes (`InMemoryStorage`, `LocalFileStorage`, `DynamoDBStorage` from `strands-dynamodb-storage`, the AWS-maintained backend in the [Strands integrations catalog](https://strandsagents.com/integrations/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)); no storage logic of ours |
 | `model_swap/agent.py` | `build_agent(mode, session_id, user_id)`: one `create_harness(...)` call per mode, one `Agent(...)` for SDK mode | three modes are the demo; the pack directory is the only input, so new tools and skills need no code. Inside it: pack tools loaded as objects (private `_*.py` skipped, duplicate names raise), `builtin_plugins=[]` plus a date-only `ContextInjector`, `pack_dir()` resolved to an absolute path |
@@ -493,7 +496,7 @@ call and the API uses no cookies, so a page of another origin cannot call it wit
 | AppSync Events and a dispatcher Lambda | Not needed: API Gateway Cognito authorizer (A) and Runtime JWT auth (B) cover auth and routing |
 | WebSocket transport | The UI only receives a stream; SSE is simpler and one-directional |
 | Lambda response streaming (Lambda Web Adapter, bare ASGI app, `STREAM` integration) | The Strands Lambda guide does not stream; the extra layer and process were not worth it. A long turn ends as `cancelled` |
-| React and Vite build | A single static `index.html`, `app.js` and `style.css` need no build step and deploy to S3 as is |
+| React and Vite build | A few static files need no build step and deploy to S3 as is |
 | Hand-written calculator and clock tools | The model computes with the harness `programmatic_tool_caller`, and `ContextInjector` gives it the date |
 | A shell tool of our own | The harness `shell` is on only inside Strands Box (section 1, Running code) |
 | S3 session backend, shared MCP clients, file-based secrets | One storage (DynamoDB) is enough; MCP connections are per agent (shared clients can carry state between users) |

@@ -1,5 +1,5 @@
 {
-  "_comment": "Server-side model allowlist. Clients can only pick a spec listed here; point MODEL_ALLOWLIST_FILE at another file to change it. kind: api (hosted, per-token price), managed (Amazon Bedrock), local (open weights on hardware you control). Tokens are hidden in the UI for kind=local.",
+  "_comment": "Server-side model allowlist. Clients can only pick a spec listed here; point MODEL_ALLOWLIST_FILE at another file to change it. kind: api (hosted, per-token price), managed (Amazon Bedrock), local (open weights on hardware you control). Tokens are hidden in the UI for kind=local. litellm/... entries add key: the variable or secret key that holds the API key.",
   "default": "openai/gpt-6-luna",
   "models": [
     {"spec": "openai/gpt-6-luna", "label": "GPT-6 Luna (OpenAI)", "kind": "api"},

@@ -68,7 +68,7 @@ Sizes are for the `coding` pack. The zipped size of the AgentCore package with B
 
 After editing `02-web/`, run `bash 04-aws/scripts/deploy-ui.sh [lambda|agentcore]`.
 
-- It syncs `index.html`, `app.js`, `style.css` and a generated `config.json` to S3 and invalidates CloudFront. The README and the demo recorder of `02-web/` are not published.
+- It syncs the page files (`index.html`, `compare.html`, their scripts and `style.css`) and a generated `config.json` to S3 and invalidates CloudFront. The README and the demo recorder of `02-web/` are not published.
 - `config.json` holds the issuer, client id, scope, redirect and logout endpoint (public values). The page finds the authorize and token endpoints through OIDC (OpenID Connect) discovery and always sends the access token.
 - The UI talks to one deployment at a time. Run the command with the other target to switch.
 

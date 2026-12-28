@@ -20,7 +20,8 @@ This folder holds the open-source stack: the Strands Agents harness agent (calle
 | `microvm/` | The MicroVM image: `Dockerfile`, `start.sh` (Ollama, then the agent), `main.py` (app on port 8080, lifecycle hooks on port 9000). |
 | `broker/handler.py` | The AWS Lambda function that finds or starts the caller's MicroVM and issues a token. |
 | `opentofu/` | OpenTofu: Cognito, Amazon SES identity, API Gateway HTTP API, broker, DynamoDB, MicroVM image, CloudFront and S3. Its own [README](opentofu/README.md) lists each file and the steps by hand. |
-| `scripts/` | `state-bucket.sh`, `package.sh`, `deploy-microvm.sh`, `check-denials.sh`, `users.sh`. |
+| `gateway/` | `config.yaml` for agentgateway (the MCP servers it serves) and the `mcp.json` that points the agent at it. |
+| `scripts/` | `gateway.sh`, `state-bucket.sh`, `package.sh`, `deploy-microvm.sh`, `check-denials.sh`, `users.sh`. |
 
 
 ## How do I run the agent on a laptop?
@@ -34,6 +35,29 @@ uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host
 
 The server follows the `POST /invocations` and `GET /ping` contract of the [Strands deployment guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_kubernetes/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el). Run one uvicorn process only: sessions are in memory.
 
+
+## How do I put the MCP servers behind agentgateway?
+
+[agentgateway](https://agentgateway.dev/docs/standalone/latest/) is an open-source gateway (Apache-2.0) of the [Agentic AI Foundation](https://aaif.io/about/). It serves several MCP servers as one MCP endpoint ([virtual MCP](https://agentgateway.dev/docs/standalone/latest/integrations/mcp/servers/virtual/)), so the MCP servers live in the gateway's config instead of in the agent's pack. `gateway/config.yaml` serves the three servers of the coding pack, keeps the AWS Knowledge allow-list of two tools as an [`mcpAuthorization`](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/authorization/mcp-authz/) rule, listens on `127.0.0.1` only and turns its admin UI off. The agent on the same machine is its only client, so it needs no sign-in. The gateway runs on a laptop; the MicroVM image and the AWS stacks do not include it and read the pack's `mcp.json`.
+
+```bash
+03-open-source/scripts/gateway.sh      # downloads agentgateway v1.8.1 once, checks its sha256, runs it
+# second terminal
+AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp \
+  uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080
+```
+
+`AGENT_MCP_CONFIG` replaces the pack's `mcp.json` with `gateway/mcp.json`, one server entry whose `url` is `${MCP_GATEWAY_URL}`; Strands fills `${VAR}` from the environment ([MCP transports](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)). The agent sees the same seven tools, named `tools_<target>_<tool>`. The entry sets `"continue_on_error": false`, so an unset `MCP_GATEWAY_URL` or a gateway that is down fails the turn with an error instead of running without MCP tools.
+
+To add an MCP server, add a target to `gateway/config.yaml`:
+
+```yaml
+  - name: myserver          # letters and digits only: a `-` in a tool name breaks programmatic_tool_caller code
+    mcp:
+      host: https://example.com/mcp
+```
+
+agentgateway reloads the file while it runs. New conversations get the new tools; a conversation already open keeps the tool list it started with. The side panel of the page reads the tool list once per server process.
 
 ## Can it run on another container platform?
 
@@ -92,7 +116,7 @@ A pack is the folder of instructions, tools and skills the agent loads (`01-agen
 2. `state-bucket.sh` creates the S3 bucket for the OpenTofu state once per account, then `tofu init` uses it ([details](opentofu/README.md#where-is-the-state)).
 3. `tofu apply` creates everything except the page: the provider-keys secret, the SES identity of `EMAIL_SENDER`, Cognito, the broker and the MicroVM image.
 4. `check-denials.sh` runs the seven access checks. The page is not published if one fails.
-5. `tofu apply -var publish_web=true` uploads `index.html`, `app.js`, `style.css` and a `config.json` with the broker URL and the sign-in settings (nothing secret). The script prints the page URL. On a re-run the page stays up during the whole deployment.
+5. `tofu apply -var publish_web=true` uploads the page files (`index.html`, `compare.html`, their scripts and `style.css`) and a `config.json` with the broker URL and the sign-in settings (nothing secret). The script prints the page URL. On a re-run the page stays up during the whole deployment.
 
 On the first run, SES emails a verification link to `EMAIL_SENDER` (check spam) and the apply stops at the Cognito pool until you click it. **Click that link.** The script waits up to 30 minutes and applies again.
 

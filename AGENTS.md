@@ -32,7 +32,8 @@ uv sync --project 01-agent --extra dev --extra aws --extra server --extra evals 
 (cd 01-agent && .venv/bin/pytest)                                   # offline tests, FakeModel, no network
 01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .
 gitleaks detect --source . --redact                # before every commit
-uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env
+uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env   # chat at /, compare at /compare.html
+03-open-source/scripts/gateway.sh   # optional: MCP servers behind agentgateway; add AGENT_MCP_CONFIG=03-open-source/gateway/mcp.json MCP_GATEWAY_URL=http://127.0.0.1:3000/mcp to the server
 # real check: keys in the environment, Bedrock through AWS_PROFILE; skip a local Ollama with a closed port
 AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 OLLAMA_HOST=http://127.0.0.1:9 01-agent/.venv/bin/python 01-agent/tests/live_swap.py \
   --models openai/gpt-6-luna,anthropic/claude-haiku-5-5,bedrock/us.amazon.nova-2-lite-v1:0,bedrock/openai.gpt-oss-120b-1:0
@@ -51,8 +52,9 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
   `agent.model`. The last model that answered is recorded by an `AfterModelCallEvent` hook.
 - Adapters call only `model_swap.api.handle(body, user_id)` and serialize its events (`docs/API.md`); the user id comes
   from authentication, never from the body. `POST /invocations` and `GET /ping` on every host.
-- Models only through the allowlist `01-agent/model_swap/models.json`. Four providers, each run live; add one only
-  with a live `live_swap.py` run. "Open source model" = open weights you host (Ollama); Bedrock models are "managed".
+- Models only through the allowlist `01-agent/model_swap/models.json`. Builders: `openai`, `anthropic`, `bedrock`,
+  `ollama`, and `litellm` for any other LiteLLM provider (the entry names its key in `key`; `litellm` extra, laptop only: the image and the AWS zips do not install it). A new
+  builder needs a live `live_swap.py` run. "Open source model" = open weights you host (Ollama); Bedrock models are "managed".
 - Every turn has `limits={"turns": AGENT_MAX_TURNS}` (25) and, where the host has a deadline,
   `TURN_DEADLINE_SECONDS` (Lambda 25, AgentCore 270). Errors reach the client as `<model> failed (<Type>)`; details
   go to the log. Logs, tool inputs, tool results and streamed text are redacted.

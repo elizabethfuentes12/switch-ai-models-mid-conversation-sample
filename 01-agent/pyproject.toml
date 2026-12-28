@@ -17,6 +17,8 @@ server = ["fastapi==0.168.4", "uvicorn[standard]==0.58.0"]
 aws = ["strands-dynamodb-storage==0.3.0", "bedrock-agentcore[strands-agents]==1.30.0", "pyjwt==2.15.1"]
 # python-dotenv: the live checks read a local .env (the server uses `uvicorn --env-file .env` instead).
 dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "httpx==0.29.0", "ruff==0.17.8", "python-dotenv==1.2.4"]
+# Other model providers through LiteLLM (registry.py, "litellm/<provider>/<model>" specs).
+litellm = ["strands-agents[litellm]==1.71.0"]
 # The experiments in 05-evals (Strands Evals SDK).
 evals = ["strands-agents-evals==1.14.0"]
 

@@ -125,11 +125,19 @@ async def record_tour(url: str, workdir: Path) -> tuple[Path, list[tuple[float, 
         t0 = time.monotonic()
         await page.goto(url)
         await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
-        for mode in ("toolbox", "builder", "sdk"):
-            await page.select_option("#mode", mode)
-            await page.wait_for_function(
-                "() => document.querySelectorAll('#tools li').length > 0", timeout=60_000
-            )
+        await page.wait_for_function(
+            "() => document.querySelectorAll('#tools li').length > 0", timeout=60_000
+        )
+        await page.wait_for_timeout(3500)  # the page opens in toolbox mode
+        for mode in ("builder", "sdk"):
+            # The panel still lists the previous mode's tools until the `agent` answer for this mode arrives.
+            async with page.expect_response(
+                lambda r, mode=mode: (
+                    r.url.endswith("/invocations") and f'"mode":"{mode}"' in (r.request.post_data or "")
+                ),
+                timeout=60_000,
+            ):
+                await page.select_option("#mode", mode)
             await page.wait_for_timeout(3500)
         end = time.monotonic() - t0
         await context.close()

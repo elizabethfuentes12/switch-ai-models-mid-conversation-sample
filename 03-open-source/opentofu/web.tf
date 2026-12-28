@@ -168,7 +168,7 @@ resource "aws_s3_bucket_policy" "web" {
 
 locals {
   web_dir   = "${path.module}/../../02-web"
-  web_files = var.publish_web ? toset([for f in ["index.html", "app.js", "style.css"] : f]) : toset([])
+  web_files = var.publish_web ? toset([for f in ["index.html", "client.js", "app.js", "compare.html", "compare.js", "style.css"] : f]) : toset([])
   web_types = { html = "text/html; charset=utf-8", js = "text/javascript; charset=utf-8", css = "text/css; charset=utf-8" }
 }
 

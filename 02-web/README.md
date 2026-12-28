@@ -1,8 +1,8 @@
 # Switch AI Models Mid-Chat: Static Web UI for a Strands Agent
 
-This static page lets you change the model between two questions and shows the new model answering from the same conversation. It is four files with no framework, no build step and no third-party script, and it talks only to the contract in [docs/API.md](../docs/API.md), so the same files work against the laptop server and against any backend that implements that contract. This repository tests them with the laptop server, Amazon API Gateway with AWS Lambda, Amazon Bedrock AgentCore Runtime and AWS Lambda MicroVMs.
+This static page lets you change the model between two questions and shows the new model answering from the same conversation. It is a handful of files with no framework, no build step and no third-party script, and it talks only to the contract in [docs/API.md](../docs/API.md), so the same files work against the laptop server and against any backend that implements that contract. This repository tests them with the laptop server, Amazon API Gateway with AWS Lambda, Amazon Bedrock AgentCore Runtime and AWS Lambda MicroVMs.
 
-![Diagram of the web page: the browser loads index.html, app.js, style.css and config.json from a static host, signs in with Amazon Cognito using code flow with PKCE, and sends POST /invocations with the Cognito access token to API Gateway or AgentCore Runtime. On the Lambda MicroVMs deployment it gets a MicroVM token from the broker and sends the call through CloudFront /mvm/* to its MicroVM.](images/architecture.png)
+![Diagram of the web page: the browser loads the page files and config.json from a static host, signs in with Amazon Cognito using code flow with PKCE, and sends POST /invocations with the Cognito access token to API Gateway or AgentCore Runtime. On the Lambda MicroVMs deployment it gets a MicroVM token from the broker and sends the call through CloudFront /mvm/* to its MicroVM.](images/architecture.png)
 
 ## What do I need before I start?
 
@@ -18,11 +18,30 @@ This static page lets you change the model between two questions and shows the n
 | Chat | Streamed text, one card per answer with the model name and its kind (hosted API, managed Amazon Bedrock, open weights on your hardware). Tool calls are listed with state, input and result. |
 | Footer of each answer | Latency, messages in context, tokens in and out, and cost. Input tokens include cached tokens because the price covers them. Models with `show_tokens: false` show "tokens hidden". If the price list has no entry for a model, the page says "no price data" and never shows `0`. |
 | Switch divider | `Switched from A to B · N messages kept`, where N is `messages_kept` from the server. |
-| Side panel | Totals per model (turns, tokens, cost), the context size, and the tools and skills the model gets in the chosen mode (`{"action":"agent"}`). |
+| Side panel | Totals per model (turns, median time, time to first text, tokens per second, tokens, cost), the context size, and the tools and skills the model gets in the chosen mode (`{"action":"agent"}`). |
 | Mode list | Toolbox, Builder, SDK agent. A mode change starts a new session id, as [docs/API.md](../docs/API.md) requires. |
 | Model list | Filled from `{"action":"models"}`. Unavailable models are disabled. |
 
 Model text goes into the page only through `textContent`. A small markdown subset (paragraphs, lists, headings as bold, code fences, `code`, `**bold**`) is built from DOM nodes, so HTML in an answer is shown as text. `app.js` has no `innerHTML`, `eval` or `document.write`. A hand test with a stubbed answer containing `<img onerror>` showed it as text; no automated test covers it.
+
+## How does the page measure response time?
+
+The totals table has one row per model, with these columns:
+
+- **Time (median):** median of `latency_ms` from the `metrics` event, the server's time for the whole turn.
+- **First text:** median time from pressing Send to the first `text` event, measured in the browser with `performance.now()`. It includes the network and any tool calls made before the first words.
+- **Tokens/s (approx.):** output tokens divided by turn time, summed over the turns of that model. Tool calls and waits count as turn time, so the value is lower than the model's real generation speed.
+- **Tokens in/out and cost:** sums from the `metrics` events. Open-weights models on your hardware show "hidden" and "n/a".
+
+## What does the compare page do?
+
+`compare.html` (linked from the chat page header, opens in the same tab so the sign-in token carries over) runs the same prompts on several models and compares them.
+
+1. Pick a mode, the models (unavailable ones are disabled), one prompt per line (two examples that use tools are prefilled) and 1 to 5 runs.
+2. Tick the cost warning. The page shows the number of calls (models × prompts × runs, at most 100). **Every call is a real model turn and costs money**, and a tool-using turn makes several model requests.
+3. Each (model, prompt, run) runs in its own new session, 1 to 3 at a time. A failed call is recorded and the run goes on. Stop ends the run after the calls in flight.
+4. The results show the run time and mode, a summary per model (median, min and max of time and first text, median tokens/s, token and cost totals and per turn, success rate, tools called), two bar charts (median time, average cost) with the value written on each bar, and the answer, tool calls and numbers of every call.
+5. Download JSON or CSV. The files are built in the browser. CSV cells that start with `=`, `+`, `-` or `@` get a leading apostrophe.
 
 ## How do I run it on my laptop?
 
@@ -37,9 +56,11 @@ To serve the files from another folder, set `WEB_DIR` (read by `03-open-source/s
 | File | What it does |
 |---|---|
 | `index.html` | The page. A `Content-Security-Policy` meta tag, no inline script or style, and the frog as inline SVG so CSS can recolor it. |
-| `app.js` | Transport (SSE and JSON), sign-in, rendering, session and model handling. |
+| `client.js` | Shared by both pages: config loading, sign-in, the MicroVM broker and `invoke()` (SSE and JSON). |
+| `app.js` | Chat page: rendering, session and model handling, totals. |
+| `compare.html`, `compare.js` | The compare page. |
 | `style.css` | Look, the pond and the frog animation (CSS only). |
-| `config.json` | Where the API is and how to sign in. Read at page load with `cache: "no-store"`, so the same three code files work for every deployment. Holds no secret. |
+| `config.json` | Where the API is and how to sign in. Read at page load with `cache: "no-store"`, so the same code files work for every deployment. Holds no secret. |
 | `demo/record_demo.py` | Opt-in tool that records the root README GIFs. Not part of the page. |
 
 ## What does `config.json` contain?
@@ -93,7 +114,7 @@ The AWS track command, from the repo root:
 AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda      # or: agentcore
 ```
 
-The script copies only `index.html`, `app.js` and `style.css`, writes `config.json` from the stack outputs, syncs them to the private Amazon S3 bucket and invalidates the Amazon CloudFront cache. The README and `demo/` stay unpublished. It points the page at one deployment at a time; run it again with the other target to switch. Step order and the rest of the AWS deploy: [04-aws/README.md](../04-aws/README.md).
+The script copies only the page files (`index.html`, `compare.html`, `client.js`, `app.js`, `compare.js`, `style.css`), writes `config.json` from the stack outputs, syncs them to the private Amazon S3 bucket and invalidates the Amazon CloudFront cache. The README and `demo/` stay unpublished. It points the page at one deployment at a time; run it again with the other target to switch. Step order and the rest of the AWS deploy: [04-aws/README.md](../04-aws/README.md).
 
 The MicroVM track uploads the same three files and the generated `config.json` with `tofu apply` (variable `publish_web`, default `true`). Commands: [03-open-source/README.md](../03-open-source/README.md).
 
@@ -127,7 +148,7 @@ The events are the ones in [docs/API.md](../docs/API.md): `models`, `agent`, `mo
 
 ## Why is `connect-src` a list of AWS domains?
 
-`index.html` carries the policy as a `<meta http-equiv>` tag. Its `connect-src` is:
+Both pages carry the policy as a `<meta http-equiv>` tag. Its `connect-src` is:
 
 ```
 connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com
@@ -175,7 +196,7 @@ Yes, if the backend implements `POST /invocations` with the `turn`, `models` and
 
 ### Why no framework or build step?
 
-The page is four small files and a build would add a toolchain to a sample about model switching. The side effect is that the Content-Security-Policy cannot be generated per deployment (see above).
+The page is a few small files and a build would add a toolchain to a sample about model switching. The side effect is that the Content-Security-Policy cannot be generated per deployment (see above).
 
 ### Does the page store my conversation?
 
