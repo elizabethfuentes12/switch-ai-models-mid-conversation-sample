@@ -50,6 +50,11 @@ AWS_PROFILE=<your-profile> AWS_REGION=us-east-1 01-agent/.venv/bin/python 01-age
 
 ## Gotchas
 
+- `packs/coding/tools/_syntax.py` holds the syntax check with no `strands` import; the AWS gateway Lambda
+  (`04-aws/04-gateway`) ships it and `code.py` wraps it, so change the logic there.
+- `AGENT_PACK_TOOLS=off` (every deployment) loads no pack tool: the tools come from a gateway. The open-source tools
+  service serves the same `tools/` files with `03-open-source/gateway/pack_server.py`.
+
 - The router reads `invocation_state["model_spec"]` (`registry.INVOCATION_KEY`). The key `"model"` is reserved: the SDK tool executor overwrites it before every tool call.
 - Never assign `agent.model`; switching goes through `ModelRouter` only. `select` returns `None` after a failed attempt, so there is no silent fallback.
 - Pack tools load as objects (`load_tools_from_file_path`). Files in `tools/` starting with `_` are helpers. Duplicate tool names raise.

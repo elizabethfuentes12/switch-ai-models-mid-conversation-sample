@@ -1,5 +1,7 @@
 # Amazon Bedrock AgentCore Gateway: One Tool Endpoint for the Agent on AWS (CDK)
 
+![Cognito and Secrets Manager give a client-credentials token to the Lambda agent and the AgentCore Runtime with Strands Box. Both call the Amazon Bedrock AgentCore Gateway, which forwards to the AWS Knowledge, DeepWiki and Context7 MCP servers and to the check_python_syntax Lambda target](images/architecture.png)
+
 `ModelSwapGateway` puts every tool of the AWS track behind one Amazon Bedrock AgentCore Gateway. The agent on AWS Lambda ([`02-lambda`](../02-lambda/)) and on AgentCore Runtime ([`03-agentcore`](../03-agentcore/)) connects to this one MCP (Model Context Protocol) endpoint and loads no tool of its own. The laptop keeps the pack's tools and `mcp.json` as they are.
 
 ## What does this stack create?

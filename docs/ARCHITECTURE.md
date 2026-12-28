@@ -131,9 +131,11 @@ modes and `MCPClient.load_servers(...)` with the same options in SDK mode
 default coding pack connects three remote servers that need no credential: AWS Knowledge (filtered
 to its search and read tools), DeepWiki and Context7. They are third-party hosts that receive the
 developer's questions; delete an entry from `mcp.json` to drop one. `AGENT_MCP=off` disables all of
-them (no egress, offline tests). `AGENT_MCP_CONFIG` names another `mcpServers` file instead: the open-source
-track's `03-open-source/gateway/mcp.json` has one entry, agentgateway on a laptop's loopback, which serves the same three
-servers from its own config ([03-open-source](../03-open-source/README.md#how-do-the-tools-reach-the-agent)); the MicroVM image and the AWS stacks do not include it.
+them (no egress, offline tests). In the deployments the agent loads neither the pack's tools nor its `mcp.json`
+(`AGENT_PACK_TOOLS=off`): `AGENT_MCP_CONFIG` names a servers file with one entry, a gateway that serves the pack tool
+and the three servers. On the open-source track that is agentgateway, on a laptop or in one shared tools MicroVM
+([03-open-source](../03-open-source/README.md#how-do-the-tools-reach-the-agent)); on AWS it is
+Amazon Bedrock AgentCore Gateway with the pack tool as a Lambda target ([04-aws/04-gateway](../04-aws/04-gateway/README.md)).
 
 ### Running code
 
@@ -403,6 +405,12 @@ connectors (Service Authorization Reference, `RunMicrovm` dependent actions; the
 not list it). A browser sign-in with a received code is **not verified**.
 
 ## 5. AWS track
+
+**Tools.** One Amazon Bedrock AgentCore Gateway (`ModelSwapGateway`, `04-aws/04-gateway`) serves every tool: AWS
+Knowledge, DeepWiki and Context7 as MCP-server targets and `check_python_syntax` as a Lambda target that runs the
+pack's `_syntax.py`. Inbound auth is a Cognito client-credentials JWT. Lambda uses the Strands `auth` block of
+`mcp.json`; on AgentCore the runtime fetches the token outside Strands Box and an egress route adds it, because Box
+cannot sign requests to a gateway host. Tool names are `gateway_<target>___<tool>`.
 
 AWS CDK only, three Python CDK apps in `04-aws/`, region us-east-1. Commands, costs and every page
 followed are in [04-aws/README.md](../04-aws/README.md).

@@ -101,7 +101,7 @@ uvicorn --app-dir server app:app --host 0.0.0.0 --port 8080
 
 This section covers the deployment that this folder ships: one isolated MicroVM per user, with the model kept in memory.
 
-![Architecture of the MicroVM deployment: the browser loads the page from Amazon CloudFront and S3, signs in with Amazon Cognito (email code sent by Amazon SES), asks the broker Lambda behind an API Gateway HTTP API for its MicroVM, then talks through CloudFront `/mvm/*` to FastAPI, the Strands agent and Ollama inside that MicroVM, which calls OpenAI, Anthropic and Amazon Bedrock](images/architecture.png)
+![Open-source container image on AWS Lambda MicroVMs: the browser loads the page from Amazon CloudFront and S3, signs in with Amazon Cognito (email code sent by Amazon SES), and asks the broker Lambda behind an API Gateway HTTP API for its MicroVM. The broker starts one MicroVM per user and one shared tools MicroVM. The user's agent calls the tools MicroVM, which runs agentgateway and the pack's tools and calls the AWS Knowledge, DeepWiki and Context7 MCP servers; the agent reads the tools MicroVM's address from DynamoDB and mints its token](images/architecture.png)
 
 
 ### What does the Lambda MicroVMs deployment need?

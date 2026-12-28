@@ -16,10 +16,10 @@ The default `coding` pack makes it a coding assistant. To build another agent, a
 | [02-web](./02-web/) | Static web UI with no build step: chat, model picker, switch divider, response time, tokens and cost per model, a page that compares models on the same prompts, sign-in with Amazon Cognito | ![JavaScript](https://img.shields.io/badge/JavaScript-no_build-F7DF1E?logo=javascript&logoColor=black) ![Amazon Cognito](https://img.shields.io/badge/Amazon_Cognito-OIDC-DD344C) |
 | [03-open-source](./03-open-source/) | Open-source stack: FastAPI, the agent and Ollama in one container image for a laptop or your own container platform; deployed here with OpenTofu to AWS Lambda MicroVMs (one per user) | ![OpenTofu](https://img.shields.io/badge/OpenTofu-IaC-FFDA18?logo=opentofu&logoColor=black) ![Ollama](https://img.shields.io/badge/Ollama-open_weights-000000?logo=ollama) ![AWS Lambda MicroVMs](https://img.shields.io/badge/AWS_Lambda-MicroVMs-ED7100) |
 | [04-aws/02-lambda](./04-aws/02-lambda/) | AWS option 1 with AWS CDK (Cloud Development Kit): the agent in AWS Lambda behind Amazon API Gateway | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-ED7100) |
-| [04-aws/03-agentcore](./04-aws/03-agentcore/) | AWS option 2 with AWS CDK: the agent in Amazon Bedrock AgentCore Runtime, each turn inside Strands Box. Both options share the sign-in and UI stack [04-aws/01-base](./04-aws/01-base/) | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
+| [04-aws/03-agentcore](./04-aws/03-agentcore/) | AWS option 2 with AWS CDK: the agent in Amazon Bedrock AgentCore Runtime, each turn inside Strands Box. Both options share the sign-in and UI stack [04-aws/01-base](./04-aws/01-base/) and the tool gateway [04-aws/04-gateway](./04-aws/04-gateway/) | ![AWS CDK](https://img.shields.io/badge/AWS_CDK-Python-FF9900) ![AgentCore](https://img.shields.io/badge/Amazon_Bedrock-AgentCore-01A88D) |
 | [05-evals](./05-evals/) | Experiments with the Strands Evals SDK: context after a model switch, tools per mode, tokens per mode | ![Strands Evals](https://img.shields.io/badge/Strands-Evals_SDK-545B64) |
 
-![One agent receives requests from three hosts: the open-source FastAPI server (on a laptop, or in a container image with Ollama, here AWS Lambda MicroVMs), AWS Lambda and Amazon Bedrock AgentCore Runtime. It calls OpenAI, Anthropic, Amazon Bedrock, Ollama or another provider through LiteLLM on each turn, uses the pack's MCP servers, and keeps each user's conversation in storage](images/architecture.png)
+![One Strands agent reached from a browser through a laptop FastAPI server, AWS Lambda MicroVMs, AWS Lambda or AgentCore Runtime. It calls OpenAI, Anthropic, Amazon Bedrock, Ollama and LiteLLM providers, stores each user's conversation, and reaches its tools through agentgateway or AgentCore Gateway, which connect to the MCP servers and the pack's tool functions](images/architecture.png)
 
 ## What are the three modes?
 
@@ -98,6 +98,19 @@ The default `coding` pack gives the agent:
 
 The three MCP servers are remote, public and need no credential; they receive the questions the agent sends them. `AGENT_MCP=off` turns all of them off.
 
+### Where do the tools come from in each deployment?
+
+On a laptop the agent loads the pack's tools and MCP servers itself. In every deployment the agent loads none of them (`AGENT_PACK_TOOLS=off`) and gets all its tools from one gateway, so a tool or an MCP server is added in one place and the agent image does not change.
+
+| Deployment | Gateway | The pack tool runs as | Tool names the model sees |
+|---|---|---|---|
+| Laptop (default) | none | a function in the agent process | `check_python_syntax`, `aws_knowledge_aws___search_documentation`, ... |
+| Laptop with agentgateway | [agentgateway](https://agentgateway.dev/docs/standalone/latest/) on `127.0.0.1` | an MCP server agentgateway starts (`pack_server.py`) | `tools_pack_check_python_syntax`, `tools_awsdocs_aws___search_documentation`, ... |
+| AWS Lambda MicroVMs | agentgateway in one shared tools MicroVM | the same MCP server, in the tools MicroVM | as above |
+| AWS Lambda, AgentCore Runtime | [Amazon Bedrock AgentCore Gateway](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) | a Lambda function (a gateway Lambda target) | `gateway_codecheck___check_python_syntax`, `gateway_awsdocs___aws___search_documentation`, ... |
+
+The names differ, so a skill must not hardcode a tool name. Details: [03-open-source](03-open-source/README.md#how-do-the-tools-reach-the-agent) and [04-aws/04-gateway](04-aws/04-gateway/README.md#how-does-the-gateway-work).
+
 ### How do I add a tool, a skill or an MCP server?
 
 With files only, no change to the agent code. The next new conversation gets the change.
@@ -107,7 +120,8 @@ With files only, no change to the agent code. The next new conversation gets the
 | A tool | A `.py` file in the pack's `tools/` with a `@tool` function: type hints and a docstring are what the model reads |
 | A skill | A folder in the pack's `skills/` with a `SKILL.md` (`name` and `description` in the frontmatter) |
 | An MCP server, connected by the agent | An entry in the pack's `mcp.json` (standard `mcpServers` format: `url`, optional `headers` or OAuth `auth`) |
-| An MCP server, through a gateway | A target in `03-open-source/gateway/config.yaml` for [agentgateway](https://agentgateway.dev/docs/standalone/latest/), on a laptop ([how](03-open-source/README.md#how-do-the-tools-reach-the-agent)) |
+| A tool or an MCP server, through agentgateway (laptop, MicroVMs) | A `@tool` file in the pack's `tools/`, or a target in `03-open-source/gateway/config.yaml`; on MicroVMs, then `deploy-microvm.sh` ([how](03-open-source/README.md#how-do-i-add-a-tool-or-an-mcp-server)) |
+| A tool or an MCP server, through AgentCore Gateway (Lambda, AgentCore) | A Lambda target or an MCP-server target in `04-aws/04-gateway`, then `cdk deploy` ([tool](04-aws/04-gateway/README.md#how-do-i-add-a-tool-a-lambda-target), [MCP server](04-aws/04-gateway/README.md#how-do-i-add-an-mcp-server-a-target)) |
 
 Pack layout and rules: [01-agent](01-agent/README.md#how-do-i-add-a-tool-a-skill-or-an-mcp-server-without-changing-code). A new pack is a copy of a pack folder named by `AGENT_PACK_DIR`; `01-agent/packs/travel` is a second example.
 
@@ -178,7 +192,7 @@ The agent's model is a `ModelRouter` whose candidates are the allowlisted models
 
 ## Which deployment should I pick?
 
-Each row is a separate deployment of the same agent. The two AWS options in [04-aws](./04-aws/) use AWS CDK and share its base stack. This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda.
+Each row is a separate deployment of the same agent. The two AWS options in [04-aws](./04-aws/) use AWS CDK and share its base stack and its tool gateway. This sample works with Amazon Bedrock, Amazon Bedrock AgentCore and AWS Lambda.
 
 | Deployment | Folder | Sign-in | Streams | Open-weights model | Good for |
 |---|---|---|---|---|---|

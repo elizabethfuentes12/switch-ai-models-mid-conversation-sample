@@ -22,7 +22,7 @@ flowchart LR
   end
   hosts --> agent["01-agent: harness agent, ModelRouter + UserChoice"]
   agent --> models["OpenAI, Anthropic, Amazon Bedrock, Ollama; others through LiteLLM"]
-  agent --> mcp["MCP servers: the pack's mcp.json, or agentgateway on a laptop"]
+  agent --> mcp["Tools: the pack on a laptop; agentgateway (laptop, tools MicroVM) or AgentCore Gateway (AWS)"]
   agent --> store["Session storage per user: memory, file, DynamoDB"]
 ```
 
@@ -53,6 +53,10 @@ Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md
   `agent.model`. The last model that answered is recorded by an `AfterModelCallEvent` hook.
 - Adapters call only `model_swap.api.handle(body, user_id)` and serialize its events (`docs/API.md`); the user id comes
   from authentication, never from the body. `POST /invocations` and `GET /ping` on every host.
+- Tools in a deployment come only from a gateway (`AGENT_PACK_TOOLS=off` + `AGENT_MCP_CONFIG`): agentgateway in one
+  shared tools MicroVM (`03-open-source/gateway`, `opentofu/tools.tf`) or AgentCore Gateway (`04-aws/04-gateway`, the
+  pack tool as a Lambda target). A new tool or MCP server goes into the gateway, never into the agent image. Tool names
+  differ per gateway (`tools_<target>_<tool>`, `gateway_<target>___<tool>`): skills must not hardcode them.
 - Models only through the allowlist `01-agent/model_swap/models.json`. Builders: `openai`, `anthropic`, `bedrock`,
   `ollama`, and `litellm` for any other LiteLLM provider (the entry names its key in `key`; `litellm` extra, laptop only: the image and the AWS zips do not install it). A new
   builder needs a live `live_swap.py` run. "Open source model" = open weights you host (Ollama); Bedrock models are "managed".
@@ -104,13 +108,16 @@ were run through LiteLLM. With the provider's API key:
 
 ## State
 
-- Deployed in us-east-1: `ModelSwapBase`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
+- Deployed in us-east-1: `ModelSwapBase`, `ModelSwapGateway`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
   (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). Redeployed and checked on 2026-12-28:
   401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the seven MicroVM denial checks and a switch to
   Ollama inside a MicroVM, both UIs serve the compare page. The AWS UI points at one option at a time (`deploy-ui.sh`).
-- agentgateway runs only on a laptop (`03-open-source/gateway/`). The MicroVM image and the AWS stacks read the pack's
-  `mcp.json`.
+- Gateways checked on 2026-12-28: on Lambda and AgentCore every tool comes through `ModelSwapGateway` (`live_swap.py
+  --url` green, `check_python_syntax` as a Lambda target, a builder `programmatic_tool_caller` call through it, 0
+  secret hits in 22,237 log events); on MicroVMs through the tools MicroVM (ten checks of `check-denials.sh`, a model
+  turn calling the pack tool there, then a switch that kept the context).
 - Records of live runs: `.scratch/runs/`, local and gitignored (not published). Docs give the date of a check, never a link to a run.
 - Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, Strands Box on macOS, a scripted
   `live_swap.py --url` against a MicroVM endpoint, LiteLLM with a provider other than OpenAI and Anthropic (Gemini,
-  Mistral), the compare page against a deployment with sign-in.
+  Mistral), the compare page against a deployment with sign-in, the tools MicroVM's replacement at 7 h and its resume
+  after a suspend, the Lambda gateway `auth` block refreshing an expired token in a warm environment.

@@ -110,9 +110,16 @@ Other facts:
 
 | Part | Content |
 |---|---|
-| `tools/code.py` | `check_python_syntax(code)`: parses with `ast.parse`, never runs the code; returns `valid`, and on error `line`, `column`, `message` |
+| `tools/code.py` | `check_python_syntax(code)`: parses with `ast.parse` (in `_syntax.py`, a helper with no `strands` import), never runs the code; returns `valid`, and on error `line`, `column`, `message` |
 | `skills/` | seven: `python`, `typescript`, `rust`, `code-review`, `write-tests`, `debug-error`, `commit-message`, trimmed to the [agentskills.io best practices](https://agentskills.io) |
-| `mcp.json` | AWS Knowledge (filtered to `aws___search_documentation` and `aws___read_documentation`), DeepWiki, Context7; all with `auto_reconnect`. They are third-party hosts that receive the developer's questions: delete an entry to drop one. `AGENT_MCP_CONFIG` can replace this file with a gateway; the tools are then named `tools_<target>_<tool>` ([03-open-source](../03-open-source/README.md#how-do-the-tools-reach-the-agent)) |
+| `mcp.json` | AWS Knowledge (filtered to `aws___search_documentation` and `aws___read_documentation`), DeepWiki, Context7; all with `auto_reconnect`. They are third-party hosts that receive the developer's questions: delete an entry to drop one. |
+
+In the deployments the agent loads neither `tools/` nor `mcp.json` (`AGENT_PACK_TOOLS=off`): a gateway serves the
+same tools. agentgateway (laptop, tools MicroVM) names them `tools_<target>_<tool>`, such as
+`tools_pack_check_python_syntax`; AgentCore Gateway (AWS) names them `gateway_<target>___<tool>`, such as
+`gateway_codecheck___check_python_syntax`. Skills must not hardcode a tool name. Adding a tool there:
+[03-open-source](../03-open-source/README.md#how-do-i-add-a-tool-or-an-mcp-server) and
+[04-aws/04-gateway](../04-aws/04-gateway/README.md#how-do-i-add-a-tool-a-lambda-target).
 
 The travel pack has one tool, `trip_dates(start_date, nights)` (calendar arithmetic, no outside data),
 and two skills, `trip-itinerary` and `budget-check`.
