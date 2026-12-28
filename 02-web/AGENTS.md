@@ -35,7 +35,7 @@ uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host
 # open http://127.0.0.1:8080/   (file:// does not work)
 uv pip install --python 01-agent/.venv/bin/python playwright==1.66.1 && 01-agent/.venv/bin/playwright install chromium
 01-agent/.venv/bin/python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo   # live models, costs money
-AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda    # or: agentcore (deploys; ask first)
+AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda    # and: agentcore, each to its own site (deploys; ask first)
 ```
 
 There is no build or lint step for the page. Check changes by loading it in a browser against the local server.

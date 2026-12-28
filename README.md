@@ -197,13 +197,13 @@ Each row is a separate deployment of the same agent. The two AWS options in [04-
 | Deployment | Folder | Sign-in | Streams | Open-weights model | Good for |
 |---|---|---|---|---|---|
 | Laptop or your own container platform (FastAPI) | [03-open-source](./03-open-source/) | none: add your own in front | yes (server-sent events, SSE) | Ollama next to the agent | trying the sample, your own infrastructure |
-| Amazon API Gateway + AWS Lambda | [04-aws/02-lambda](./04-aws/02-lambda/) | Amazon Cognito, access token | no: one JSON answer, 29 s limit | none | short turns, pay per request |
-| Amazon Bedrock AgentCore Runtime | [04-aws/03-agentcore](./04-aws/03-agentcore/) | Amazon Cognito, JWT authorizer | yes (SSE) | none | long turns, file and shell tools inside Strands Box |
-| The same container image on AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
+| Amazon API Gateway + AWS Lambda | [04-aws/02-lambda](./04-aws/02-lambda/) | Amazon Cognito, emailed code | no: one JSON answer, 29 s limit | none | short turns, pay per request |
+| Amazon Bedrock AgentCore Runtime | [04-aws/03-agentcore](./04-aws/03-agentcore/) | Amazon Cognito, emailed code | yes (SSE) | none | long turns, file and shell tools inside Strands Box |
+| The same container image on AWS Lambda MicroVMs | [03-open-source](./03-open-source/) | Amazon Cognito, emailed code | yes (SSE) | Ollama inside each MicroVM | one isolated machine per user |
 
 ## How is access secured?
 
-Each hosted deployment needs a Cognito token and stores conversations per user; no deployment accepts self sign-up. The laptop server has no sign-in. Details: [04-aws](./04-aws/README.md#how-is-access-secured) and [03-open-source](./03-open-source/README.md#how-is-access-to-the-microvms-secured).
+Each hosted deployment has its own page URL, signs people in with a one-time code that Amazon Cognito emails through Amazon SES (no password, no self sign-up: an admin adds each person), and stores conversations per user. The laptop server has no sign-in. Details: [04-aws](./04-aws/README.md#how-is-access-secured) and [03-open-source](./03-open-source/README.md#how-is-access-to-the-microvms-secured).
 
 ## Troubleshooting
 

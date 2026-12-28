@@ -44,7 +44,7 @@ uv run --project 01-agent python images/diagrams.py                   # rebuild 
 .scratch/pw-venv/bin/python 02-web/demo/record_demo.py --modes toolbox,builder,sdk,tour   # README GIFs, server running
 ```
 
-Deploy, test and destroy: `04-aws/README.md` (CDK) and `03-open-source/README.md` (OpenTofu; the module's own steps in `03-open-source/opentofu/README.md`).
+Deploy, test and destroy: `04-aws/README.md` (CDK; `EMAIL_SENDER` names the SES sender) and `03-open-source/README.md` (OpenTofu; the module's own steps in `03-open-source/opentofu/README.md`).
 
 ## Conventions
 
@@ -111,13 +111,15 @@ were run through LiteLLM. With the provider's API key:
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapGateway`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
   (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). Redeployed and checked on 2026-12-28:
   401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the ten MicroVM checks and a switch to
-  Ollama inside a MicroVM, both UIs serve the compare page. The AWS UI points at one option at a time (`deploy-ui.sh`).
+  Ollama inside a MicroVM, every UI serves the compare page. Each deployment has its own page (Lambda and AgentCore one
+  site each, `deploy-ui.sh lambda|agentcore`) and the same emailed-code sign-in; people are added with `users.sh add`
+  (`03-open-source/scripts`, `04-aws/scripts`).
 - Gateways checked on 2026-12-28: on Lambda and AgentCore every tool comes through `ModelSwapGateway` (`live_swap.py
   --url` green, `check_python_syntax` as a Lambda target, a builder `programmatic_tool_caller` call through it, 0
   secret hits in 22,237 log events); on MicroVMs through the tools MicroVM (ten checks of `check-denials.sh`, a model
   turn calling the pack tool there, then a switch that kept the context).
 - Records of live runs: `.scratch/runs/`, local and gitignored (not published). Docs give the date of a check, never a link to a run.
-- Not verified: browser sign-in through Cognito on the Lambda and AgentCore UI, Strands Box on macOS, a scripted
+- Not verified: an emailed code typed into a browser (the code email itself was checked), Strands Box on macOS, a scripted
   `live_swap.py --url` against a MicroVM endpoint, LiteLLM with a provider other than OpenAI and Anthropic (Gemini,
   Mistral), the compare page against a deployment with sign-in, the tools MicroVM's replacement at 7 h and its resume
   after a suspend, the Lambda gateway `auth` block refreshing an expired token in a warm environment.

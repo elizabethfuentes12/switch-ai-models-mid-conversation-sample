@@ -106,17 +106,17 @@ Browser calls to API Gateway and AgentCore need CORS (cross-origin resource shar
 |---|---|---|
 | Any container platform | You write `config.json`. | `apiBase` is your gateway origin, `auth.enabled` follows your proxy. |
 | Laptop | You. The committed file is the default. | `apiBase` `""`, `auth.enabled` `false`. |
-| AWS Lambda behind API Gateway | `04-aws/scripts/deploy-ui.sh lambda` | `apiBase` is the API URL from the `ModelSwapLambda` stack output, `invocationsPath` `/invocations`, Cognito `issuer`, `clientId`, `scope` `openid aws.cognito.signin.user.admin`, `redirectUri` the CloudFront URL, `logoutEndpoint`. |
-| Amazon Bedrock AgentCore Runtime | `04-aws/scripts/deploy-ui.sh agentcore` | `apiBase` `https://bedrock-agentcore.<region>.amazonaws.com`, `invocationsPath` `/runtimes/<url-encoded-runtime-arn>/invocations?qualifier=DEFAULT`, same Cognito values as above. |
+| AWS Lambda behind API Gateway | `04-aws/scripts/deploy-ui.sh lambda` (its own site) | `apiBase` is the API URL from the `ModelSwapLambda` stack output, `invocationsPath` `/invocations`, Cognito `issuer`, `clientId`, `scope` `openid aws.cognito.signin.user.admin`, `redirectUri` the CloudFront URL, `logoutEndpoint`. |
+| Amazon Bedrock AgentCore Runtime | `04-aws/scripts/deploy-ui.sh agentcore` (its own site) | `apiBase` `https://bedrock-agentcore.<region>.amazonaws.com`, `invocationsPath` `/runtimes/<url-encoded-runtime-arn>/invocations?qualifier=DEFAULT`, same Cognito values as above. |
 | AWS Lambda MicroVMs | OpenTofu, `aws_s3_object.config` in `03-open-source/opentofu/web.tf` | `invocationsPath` `/invocations`, `broker.url` the broker's `session` route, `broker.proxyPath` `/mvm`, Cognito `issuer`, `clientId`, `scope` `openid email`, `logoutEndpoint`. No `apiBase`: the MicroVM id comes from the broker. |
 
 The AWS track command, from the repo root:
 
 ```bash
-AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda      # or: agentcore
+AWS_PROFILE=<your-profile> bash 04-aws/scripts/deploy-ui.sh lambda      # and: agentcore (each to its own site)
 ```
 
-The script copies only the page files (`index.html`, `compare.html`, `client.js`, `app.js`, `compare.js`, `style.css`), writes `config.json` from the stack outputs, syncs them to the private Amazon S3 bucket and invalidates the Amazon CloudFront cache. The README and `demo/` stay unpublished. It points the page at one deployment at a time; run it again with the other target to switch. Step order and the rest of the AWS deploy: [04-aws/README.md](../04-aws/README.md).
+The script copies only the page files (`index.html`, `compare.html`, `client.js`, `app.js`, `compare.js`, `style.css`), writes `config.json` from the stack outputs, syncs them to that option's private Amazon S3 bucket and invalidates the Amazon CloudFront cache. The README and `demo/` stay unpublished. It points the page at one deployment at a time; run it again with the other target to switch. Step order and the rest of the AWS deploy: [04-aws/README.md](../04-aws/README.md).
 
 The MicroVM track uploads the same six page files and the generated `config.json` with `tofu apply` (variable `publish_web`, default `true`). Commands: [03-open-source/README.md](../03-open-source/README.md).
 

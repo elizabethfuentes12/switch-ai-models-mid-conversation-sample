@@ -414,9 +414,10 @@ followed are in [04-aws/README.md](../04-aws/README.md). Every tool comes from o
 
 ### Base (`ModelSwapBase`)
 
-Cognito user pool with a public PKCE client for the web UI and a password client for scripted
-tokens (token validity is Cognito's default, one hour); private S3 bucket behind CloudFront (OAC)
-for the UI; Secrets Manager secrets for the provider keys and the test user's generated password.
+Cognito user pool (Essentials, emailed one-time code through Amazon SES, no self sign-up, the same
+sign-in as the open-source track) with a public PKCE client for the web UIs and a password client for
+the scripted test user (token validity is Cognito's default, one hour); two private S3 buckets behind
+CloudFront (OAC), one UI site for the Lambda option and one for the AgentCore option; Secrets Manager secrets for the provider keys and the test user's generated password.
 The provider-keys secret is created with the placeholder `REPLACE_ME` and filled from the shell by
 `set-provider-keys.py`. The placeholder stays on purpose: changing the secret's generator would make
 CloudFormation regenerate the secret and wipe the stored keys; the registry treats the placeholder as
