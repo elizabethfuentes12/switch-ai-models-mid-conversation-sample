@@ -143,6 +143,10 @@ Each GIF is one real conversation in the web UI. The divider shows how many mess
 
 ![The side panel of the web UI lists the tools and skills the model sees as the mode changes from toolbox to builder to SDK](./images/demo/demo-tour.gif)
 
+**A hosted model starts, an open-weights model finishes.** On the Lambda MicroVMs deployment, GPT-6 Luna reviews a Python helper, then Qwen3 4B in Ollama, inside the same MicroVM, says what was wrong with it. The switch keeps the 6 earlier messages.
+
+![MicroVM deployment: GPT-6 Luna reviews a Python helper, the page switches to Qwen3 4B in Ollama with 6 messages kept, and Qwen3 answers that the closing parenthesis was missing in the len() call](./images/demo/demo-ollama.gif)
+
 **Toolbox.** GPT-6 Luna checks a Python helper with the `check_python_syntax` tool. Claude Haiku fixes it so an empty list returns 0.0 and adds a pytest test. gpt-oss-120b on Amazon Bedrock recalls what was wrong with the first version.
 
 ![Toolbox mode: GPT-6 Luna, then Claude Haiku, then gpt-oss-120b answer turns of one conversation about a Python helper, with a switch divider before each new model](./images/demo/demo-toolbox.gif)
