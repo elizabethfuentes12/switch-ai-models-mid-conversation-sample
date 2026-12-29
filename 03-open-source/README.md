@@ -86,7 +86,7 @@ The MicroVM image is a standard OCI image built from `microvm/Dockerfile`, and `
 | The tools container (`gateway/Dockerfile`) | none (`hooks.py` is for MicroVMs only) | port 3000 reachable by the agent, `MCP_GATEWAY_URL` on the agent |
 | `microvm/main.py` (lifecycle hooks on port 9000), the AL2023 MicroVM base image, `broker/`, `opentofu/` | Lambda MicroVMs | Lambda MicroVMs, Cognito and the rest of this OpenTofu module |
 
-On another platform the agent container runs the same command as on a laptop, and Ollama runs as a second container or a sidecar:
+On another platform the agent container runs the laptop command bound to `0.0.0.0` (the usual bind inside a container), and Ollama runs as a second container or a sidecar:
 
 ```bash
 uvicorn --app-dir server app:app --host 0.0.0.0 --port 8080
