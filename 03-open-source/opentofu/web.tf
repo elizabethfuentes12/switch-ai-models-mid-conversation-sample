@@ -46,9 +46,32 @@ resource "aws_cloudfront_function" "microvm" {
   JS
 }
 
+# The page's CSP as an HTTP header, plus frame-ancestors, which a <meta> CSP cannot carry. The value is the
+# <meta> of 02-web/index.html and compare.html: the browser enforces both, so the two must allow the same
+# hosts (the broker and the MicroVM endpoints under *.amazonaws.com and *.on.aws are reached as 'self' through
+# /mvm/*; Cognito under *.amazoncognito.com and cognito-idp.<region>.amazonaws.com). Change both together.
+# https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors
+# https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/understanding-response-headers-policies.html
+locals {
+  page_csp = join("; ", [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ])
+}
+
 resource "aws_cloudfront_response_headers_policy" "web" {
   name = "${var.name}-web"
   security_headers_config {
+    content_security_policy {
+      content_security_policy = local.page_csp
+      override                = true
+    }
     content_type_options {
       override = true
     }
@@ -113,6 +136,8 @@ resource "aws_cloudfront_distribution" "web" {
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
     compress                 = false
+    # The same headers on the agent's answers (JSON and server-sent events) as on the page.
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.microvm.arn

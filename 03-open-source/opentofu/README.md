@@ -11,7 +11,7 @@ This module deploys the Lambda MicroVMs track of [`../README.md`](../README.md):
 | `secrets.tf` | The provider-keys secret and its value as a write-only attribute (`secret_string_wo`), never in the plan or the state |
 | `image.tf` | The agent MicroVM image, through a CloudFormation stack (`AWS::Lambda::MicrovmImage`) |
 | `tools.tf` | The tools MicroVM image (agentgateway), its role, and the permissions the agent MicroVMs and the broker get for it |
-| `web.tf` | CloudFront: the page from S3, and `/mvm/*` sent to the caller's MicroVM by a CloudFront Function; `config.json` |
+| `web.tf` | CloudFront: the page from S3, and `/mvm/*` sent to the caller's MicroVM by a CloudFront Function; one response headers policy on both (the page's CSP as a header with `frame-ancestors 'none'`, HSTS, frame denial, `nosniff`, no referrer); `config.json` |
 | Other `.tf` files | Named for what they create: `auth` (Cognito), `ses`, `iam`, `broker`, `storage`, `outputs` |
 | `backend.example.hcl` | Shape of `backend.hcl` (gitignored), which `../scripts/state-bucket.sh` writes |
 

@@ -47,7 +47,7 @@ There is no build or lint step for the page. Check changes by loading it in a br
 - Model text goes into the DOM through `textContent` and DOM nodes. No `innerHTML`, `eval` or `document.write`.
 - The page sends the access token (not the ID token) as `Authorization: Bearer`. A 401 or 403 clears it.
 - A mode change starts a new session id: a session keeps its mode.
-- Both pages carry the same CSP meta; `connect-src` lists `'self'`, `*.amazonaws.com`, `*.amazoncognito.com` (MicroVM calls are same-origin). A new API host needs both changed, or an HTTP CSP header.
+- Both pages carry the same CSP meta; `connect-src` lists `'self'`, `*.amazonaws.com`, `*.amazoncognito.com` (MicroVM calls are same-origin). A new API host needs both changed, or an HTTP CSP header. The MicroVM track sends the same policy as a header (`03-open-source/opentofu/web.tf`, `local.page_csp`): change it with the meta tags.
 - When `apiBase` contains `bedrock-agentcore`, the page adds `X-Amzn-Bedrock-AgentCore-Runtime-Session-Id` (session id padded to 33 characters).
 - `04-aws/scripts/deploy-ui.sh` and `03-open-source/opentofu/web.tf` publish a fixed file list. A new page file goes in both, or the deployed page breaks.
 - The compare link opens in the same tab: the token is in `sessionStorage`, which a new tab does not get. Cognito's callback is the chat page.

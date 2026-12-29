@@ -33,7 +33,7 @@ flowchart LR
 - `opentofu/tools.tf`: the tools image, its role (logs only), and the extra permissions of the execution role (`#tools` item, tokens for the tools image) and the broker (run, get, terminate the tools MicroVM).
 - `microvm/`: `Dockerfile` (Lambda builds it in AWS from a zip), `start.sh` (Ollama on loopback, then `main.py`), `main.py` (app on 8080, hooks on 9000, one process; the tools MicroVM token loop), `mcp.json` (the tools MicroVM entry with `X-aws-proxy-auth` and `X-aws-proxy-port: 3000`).
 - `broker/handler.py`: user = the token's `sub`; one DynamoDB item per `sub` (conditional put). Keeps the shared tools MicroVM under `#tools`. Replaces a MicroVM on an older image version (`IMAGE_VERSION`, `TOOLS_IMAGE_VERSION` from the stacks' `LatestVersion`).
-- `opentofu/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json` and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
+- `opentofu/` (own `README.md` with the steps by hand): `auth.tf` Cognito, `ses.tf` sender, `image.tf` image via CloudFormation, `iam.tf` roles, `web.tf` page, `config.json`, the response headers policy (the page's CSP as a header, `local.page_csp`, on the page and `/mvm/*`) and the `/mvm/*` behavior whose CloudFront Function sends a call to the user's MicroVM (same origin, so no CORS preflight: the MicroVM endpoint rejects preflights).
 
 ## Commands
 
@@ -77,6 +77,7 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 - `AWS::Lambda::MicrovmImage` requires `EnvironmentVariables` even when empty (CloudFormation rejected the tools stack without it).
 - `deploy-microvm.sh` stops if it cannot read the state: treating that as a first deploy would apply `publish_web=false` and delete the page.
 - Open conversations keep their tool list after a gateway reload; `runner.describe_agent` (the page's side panel) is cached per process.
+- `local.page_csp` in `web.tf` repeats the `<meta>` CSP of `02-web/index.html` and `compare.html` plus `frame-ancestors 'none'`. The browser enforces both, so a host added to one must be added to the other.
 - Conversations live on the MicroVM disk (`SESSION_STORE=file`, `MEMORY_STORE=file`) and end with the MicroVM (at most 8 h).
 
 ## Boundaries
@@ -87,6 +88,6 @@ Needs tofu >= 1.11, aws CLI v2, jq, python3, zip, rsync, curl, shasum (uv only f
 
 ## State
 
-- Verified on 2026-12-28 with the current code: both images build, the ten checks of `check-denials.sh` (with the tools MicroVM: 403 without a token and with a user's token, the user's agent lists `tools_pack_check_python_syntax`), and a toolbox turn in a user MicroVM where GPT-6 Luna called `tools_pack_check_python_syntax` through the tools MicroVM and Claude Haiku then recalled it (4 messages kept).
+- Verified on 2026-12-28 with the current code: the CloudFront page and `/mvm/*` send the full CSP header, HSTS, `X-Frame-Options`, `nosniff` and `no-referrer`; headless Chrome loads the page and the compare page with no CSP error, and the signed-in page lists the 7 models; both images build, the ten checks of `check-denials.sh` (with the tools MicroVM: 403 without a token and with a user's token, the user's agent lists `tools_pack_check_python_syntax`), and a toolbox turn in a user MicroVM where GPT-6 Luna called `tools_pack_check_python_syntax` through the tools MicroVM and Claude Haiku then recalled it (4 messages kept).
 - Cognito: Essentials tier, `EMAIL_OTP` (and `PASSWORD` for scripted test users only), managed login v2, email through the verified SES sender, no MFA, admin-only users.
 - Not verified: browser sign-in with a received code by script, SES sandbox behavior for recipients, a scripted `live_swap.py --url` against a MicroVM endpoint, regions other than `us-east-1`, the cost of a suspended MicroVM.

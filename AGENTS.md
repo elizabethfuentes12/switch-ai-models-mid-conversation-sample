@@ -31,6 +31,7 @@ flowchart LR
 ```bash
 uv sync --project 01-agent --extra dev --extra aws --extra server --extra evals  # Python 3.13; 01-agent/uv.lock pins every package
 (cd 01-agent && .venv/bin/pytest)                                   # offline tests, FakeModel, no network
+04-aws/.venv/bin/python 04-aws/scripts/check-synth.py               # offline CDK checks: AgentCore role, CLI client, Lambda concurrency
 01-agent/.venv/bin/ruff check --fix --config 01-agent/pyproject.toml . && 01-agent/.venv/bin/ruff format --config 01-agent/pyproject.toml .  # from the root: inside 01-agent ruff sorts imports differently
 gitleaks detect --source . --redact                # before every commit
 uv run --project 01-agent uvicorn --app-dir 03-open-source/server app:app --host 127.0.0.1 --port 8080 --env-file .env   # chat at /, compare at /compare.html
@@ -102,7 +103,7 @@ were run through LiteLLM. With the provider's API key:
 
 ## Always / Ask first / Never
 
-- Always: run `pytest`, `ruff` and `gitleaks` before a commit; update the README and AGENTS.md of the app you touch.
+- Always: run `pytest`, `ruff` and `gitleaks` before a commit (and `check-synth.py` after a change in `04-aws`); update the README and AGENTS.md of the app you touch.
 - Ask first: `git push`, any deploy or destroy, IAM or Cognito changes, DNS changes, deleting resources or branches.
 - Never: commit credentials or identifiers, assign `agent.model`, add middleware or a second history store, run two
   `tofu apply` on the same state at once, set `AGENT_SANDBOX=box` outside Box.
@@ -112,7 +113,9 @@ were run through LiteLLM. With the provider's API key:
 - Deployed in us-east-1: `ModelSwapBase`, `ModelSwapGateway`, `ModelSwapLambda`, `ModelSwapAgentCore` and the Lambda MicroVMs track
   (email-code sign-in through Amazon Cognito and SES, no MFA, admin-created users). Redeployed and checked on 2026-12-28:
   401 without a token, `live_swap.py --url` green on Lambda and AgentCore, the ten MicroVM checks and a switch to
-  Ollama inside a MicroVM, every UI serves the compare page. Each deployment has its own page (Lambda and AgentCore one
+  Ollama inside a MicroVM, every UI serves the compare page. Security fixes checked on 2026-12-28: AgentCore role without
+  AgentCore Identity token actions, CLI app client without OAuth, reserved concurrency 5 on the agent Lambda, the CSP header
+  on the MicroVM page, `04-aws/scripts/check-synth.py` green. Each deployment has its own page (Lambda and AgentCore one
   site each, `deploy-ui.sh lambda|agentcore`) and the same emailed-code sign-in; people are added with `users.sh add`
   (`03-open-source/scripts`, `04-aws/scripts`).
 - Gateways checked on 2026-12-28: on Lambda and AgentCore every tool comes through `ModelSwapGateway` (`live_swap.py
