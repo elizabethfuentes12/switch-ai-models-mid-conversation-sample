@@ -122,6 +122,7 @@ Extra checks in `04-aws/scripts/`:
 | `gateway-turns.py <URL> [model]` | A deployment: one toolbox turn calls an MCP tool and one calls `check_python_syntax` through the gateway, one builder turn calls a gateway tool from `programmatic_tool_caller`. |
 | `browser-check.py <dir> lambda\|agentcore [name] [toolbox\|builder]` | Chrome on that target's UI, signing in as the test user on the managed login page (username, then password), with a screenshot saved in `<dir>` (needs Playwright). |
 | `users.sh add\|delete <email>` | Adds or removes a person in the Cognito pool; no password. |
+| `check-synth.py` (run with `04-aws/.venv/bin/python`, offline) | Synthesizes `01-base`, `02-lambda` and `03-agentcore` with placeholders and exits 1 if the AgentCore role holds a `GetWorkloadAccessToken*` action or a duplicated statement, if the CLI client has an OAuth flow, a callback URL or a flow other than admin password auth, or if the agent Lambda has no reserved concurrency. No AWS call, no build needed. |
 
 ## How is access secured?
 
@@ -131,6 +132,8 @@ Every call needs a Cognito access token (JWT, JSON Web Token). Nothing in this t
 |-------|--------------|
 | Lambda API | The API Gateway Cognito authorizer validates the token and requires the scope `aws.cognito.signin.user.admin`, which ID tokens do not carry. The handler reads the user from the verified `sub` claim, never from the body. |
 | AgentCore | The runtime's JWT authorizer (`using_cognito`) accepts the two Cognito app clients and the same scope. `entrypoint.py` decodes the already validated token only to read `sub`. Never switch the runtime to IAM inbound auth without changing how the user is read. |
+| Scripted test user | `get-token.py` signs in through the `CliClient` app client with `AdminInitiateAuth`, which needs IAM credentials of the account (`cognito-idp:AdminInitiateAuth`). The client has no OAuth flow and no callback URL, so it cannot be used from the internet ([to turn OAuth on](#how-do-i-turn-on-the-hosted-sign-in-for-a-cli-client)). |
+| AgentCore role | One copy of each logs, X-Ray and metrics statement and no AgentCore Identity token actions: the stack removes the statements the `Runtime` construct adds to every execution role, and `check-synth.py` fails if they come back. |
 | Per-user data | Sessions are stored under `sessions/<sub>/` and memory in the store `user-<sub>`; one user cannot read another's. |
 | Tool gateway | JWT authorizer limited to the gateway's machine client and the scope `model-swap-gateway/invoke`; a user's token gets 403. Its client secret lives in Secrets Manager and stays outside Box on AgentCore ([`04-gateway`](./04-gateway/#how-does-the-gateway-work)). |
 | Credentials | Provider keys live in Secrets Manager. On AgentCore they stay outside the Box sandbox (details in [`03-agentcore`](./03-agentcore/)). Logs and tool output are redacted. |
@@ -177,6 +180,7 @@ It is pay per use. These are estimates from list prices, not a bill.
 |------|----------|
 | Idle | about 0.04 USD per day (three Secrets Manager secrets, DynamoDB point-in-time recovery, log storage) |
 | Tool gateway | under 1.50 USD per month at 500 turns ([`04-gateway`](./04-gateway/#what-does-it-cost)): 5 USD per million tool calls, Cognito token requests, one secret |
+| Lambda concurrency | reserved concurrency 5 on the agent function: at most five turns run at once, so a signed-in caller at the API limit (5 requests per second, 29 s each) cannot start about 145 parallel model calls. Extra calls are throttled. Raise `RESERVED_CONCURRENCY` in `02-lambda/lambda_stack.py` for more users. |
 | One turn | the model price shown in the UI, plus well under 0.01 USD of Lambda, API Gateway or AgentCore time |
 | Box on AgentCore | no idle cost; adds time per request and spans in CloudWatch `aws/spans` ([overhead](./03-agentcore/#how-does-strands-box-run-inside-agentcore)) |
 
@@ -201,6 +205,8 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 | REST API with a Cognito authorizer and a Lambda proxy integration; the authorizer puts the verified claims (`sub`) in the event. | [Lambda proxy input format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Cognito authorizer](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | Own AgentCore execution role: the statements of the "direct deploy execution role" page plus the trust policy conditions. | [Runtime permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | Grants: five DynamoDB actions (`GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, the calls `strands-dynamodb-storage` makes) and `secretsmanager:GetSecretValue` on one secret. | [strands-dynamodb-storage](https://github.com/aws/strands-dynamodb-storage#provisioning-and-permissions) |
+| CLI app client with `ALLOW_ADMIN_USER_PASSWORD_AUTH` only and OAuth off (`disable_o_auth`), the shape of the open-source track's ops client. | [Authentication flows](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-authentication-flow-methods.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
+| Reserved concurrency on the agent Lambda as a cost ceiling. | [Lambda reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | CloudFront response headers: a custom policy, stricter than the managed `SecurityHeadersPolicy`. | [MDN frame-ancestors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) |
 | Tools through one AgentCore Gateway (`Gateway`, `GatewayTarget.for_mcp_server`, `for_lambda`, `GatewayAuthorizer.using_cognito`, stable L2 in `aws-cdk-lib` 2.279); Lambda uses the Strands `auth` block, AgentCore a Box egress route because Box cannot sign a gateway host. | [MCP server targets](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-MCPservers.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [MCP transports, OAuth](https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el), [Box network and credentials](https://strandsagents.com/docs/user-guide/box/guides/network-and-credentials/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
 | AgentCore entrypoint: `BedrockAgentCoreApp` with an async generator (SSE). Runtime construct: `aws_cdk.aws_bedrockagentcore.Runtime` (L2, `aws-cdk-lib` 2.279) with `from_code_asset` and `using_cognito`. | [Strands on AgentCore (Python)](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_bedrock_agentcore/python/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) |
@@ -221,6 +227,7 @@ Buckets, tables and secrets have `DESTROY` removal policies. `ModelSwapBase` can
 | Symptom | Resolution |
 |---------|------------|
 | `build-lambda-zip.sh` fails on `01-agent/.venv/bin/python` | Run `uv sync --project 01-agent --extra dev --extra aws --extra server` from the repo root. |
+| `get-token.py` fails with `AccessDeniedException` or `NotAuthorizedException` | The CLI client signs in with `AdminInitiateAuth`: the shell needs IAM credentials of the account with `cognito-idp:AdminInitiateAuth` on the pool. `NotAuthorizedException`: run `create-test-user.py`. |
 | Every request returns 401 | The token is missing, expired (one hour) or an ID token. Run `get-token.py` again and send it as `Authorization: Bearer`. |
 | The UI shows an old page or config | Run `deploy-ui.sh lambda` or `deploy-ui.sh agentcore` again; each publishes only its own site. |
 | `cdk deploy` of `01-base` fails at the user pool with an SES error | The sender is not verified. Click the link SES emailed to `EMAIL_SENDER` and deploy again. |
@@ -240,6 +247,25 @@ The Strands Lambda guide uses a buffered handler, and the REST API integration i
 ### Where does the conversation live, and how long?
 
 In one DynamoDB table per compute stack, under the authenticated user's `sub`. Items expire 30 days after their last write ([memory](#how-does-memory-work)).
+
+### How do I turn on the hosted sign-in for a CLI client?
+
+The `CliClient` app client has no OAuth flow on purpose: the scripts need only `AdminInitiateAuth`. A command-line tool that should sign people in through the managed login page needs a client with the authorization code grant and PKCE (Proof Key for Code Exchange), a loopback redirect URL and no implicit grant. In `01-base/base_stack.py`, add a client instead of changing `CliClient`, and add its id to the AgentCore authorizer list in `03-agentcore/agentcore_stack.py`:
+
+```python
+pool.add_client(
+    "CliLoginClient",
+    generate_secret=False,
+    auth_flows=cognito.AuthFlow(user=True),
+    o_auth=cognito.OAuthSettings(
+        flows=cognito.OAuthFlows(authorization_code_grant=True),
+        scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.COGNITO_ADMIN],
+        callback_urls=["http://localhost:8765/callback"],
+    ),
+)
+```
+
+The tool opens the `/oauth2/authorize` URL with a `code_challenge`, listens on that loopback port for the code, and exchanges it at `/oauth2/token` with the `code_verifier`. See [app client settings](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) and the [authorize endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el).
 
 ### Can I use another pack or another model?
 

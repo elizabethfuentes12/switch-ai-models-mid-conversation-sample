@@ -32,6 +32,16 @@ RUNTIME_NAME = "model_swap"
 # (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/bedrock-agentcore-limits.html). A turn inside
 # Strands Box is cancelled by the agent at this deadline and killed 10 s later (box_runner.TIMEOUT_SECONDS).
 TURN_DEADLINE_SECONDS = "270"
+# Sids of the statements aws_bedrockagentcore.Runtime adds to any execution role. The role below already has the
+# logs, X-Ray and metrics statements; GetAgentAccessToken (AgentCore Identity) is not used by this agent.
+CONSTRUCT_SIDS = {
+    "LogGroupAccess",
+    "DescribeLogGroups",
+    "LogStreamAccess",
+    "XRayAccess",
+    "CloudWatchMetrics",
+    "GetAgentAccessToken",
+}
 
 
 class AgentCoreStack(Stack):
@@ -171,6 +181,19 @@ class AgentCoreStack(Stack):
                 resources=bedrock_resources(self),
             )
         )
+
+        # The Runtime construct adds its own statements to the role even when `execution_role` is given
+        # (Runtime.addExecutionRolePermissions in aws-cdk-lib): a second copy of the logs, X-Ray and metrics
+        # statements above and the AgentCore Identity token actions (GetWorkloadAccessToken, ...ForJWT,
+        # ...ForUserId). This agent uses no outbound identity, so the role's policy drops every statement with one
+        # of the construct's Sids. The code asset is bound first (bind is idempotent; the construct binds it again
+        # at synth) so its S3 read grant is already in the document. 04-aws/tests/test_agentcore_role.py fails if a
+        # removed action or a duplicated statement reappears.
+        runtime.agent_runtime_artifact.bind(runtime, runtime)
+        policy = role.node.find_child("DefaultPolicy").node.default_child
+        statements = self.resolve(policy.policy_document)["Statement"]
+        kept = [statement for statement in statements if statement.get("Sid") not in CONSTRUCT_SIDS]
+        policy.add_property_override("PolicyDocument", {"Version": "2012-10-17", "Statement": kept})
 
         CfnOutput(self, "OutRuntimeArn", value=runtime.agent_runtime_arn)
         CfnOutput(self, "OutRuntimeId", value=runtime.agent_runtime_id)

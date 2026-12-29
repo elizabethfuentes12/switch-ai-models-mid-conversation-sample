@@ -10,7 +10,7 @@ This stack packages the agent as one zip for AWS Lambda behind an Amazon API Gat
 
 | Resource | Settings |
 |----------|----------|
-| Lambda function `Agent` | Python 3.13, arm64, zip from `04-aws/build/lambda`, handler `handler.handler`, 1024 MB, timeout 29 s, one week of logs, the ADOT layer from `OTEL_LAYER_ARN`. |
+| Lambda function `Agent` | Python 3.13, arm64, zip from `04-aws/build/lambda`, handler `handler.handler`, 1024 MB, timeout 29 s, reserved concurrency 5, one week of logs, the ADOT layer from `OTEL_LAYER_ARN`. |
 | REST API `model-swap` | Regional, stage `v1`, throttling 5 requests per second with burst 10, ERROR execution logging, JSON access logs (one week), CORS for the CloudFront origin only. |
 | Routes | `POST /invocations` and `GET /ping`, both with the Cognito authorizer and the scope `aws.cognito.signin.user.admin`. |
 | Gateway responses | Default 4XX and 5XX carry `Access-Control-Allow-Origin` for the UI origin, so the browser can read 401, 403 and 429. |
@@ -59,6 +59,7 @@ Test it with the commands in [`../README.md`](../README.md#how-do-i-test-a-deplo
 
 - **Why a plain handler and no streaming?** The [Strands Lambda guide](https://strandsagents.com/docs/user-guide/sdk/deploy/deploy_to_aws_lambda/?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el) uses `def handler(event, context)` and does not stream. The REST integration is buffered.
 - **Why 29 s and 25 s?** A REST API integration times out at 29 s ([quotas](https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)), and the function timeout is set to the same value. `TURN_DEADLINE_SECONDS=25` makes the agent end its own turn as `cancelled` first, so the caller gets `200` with the events so far and no 504. The cancel path is not tested against a deployment. For longer turns use the [AgentCore stack](../03-agentcore/).
+- **Why reserved concurrency 5?** It is a cost ceiling. The API allows 5 requests per second and a turn can run 29 s, so without it one signed-in caller could start about 145 turns at once, each a paid model call. Five matches the broker of the open-source track and is enough for a few people; Lambda throttles the rest. The five are taken from the account's unreserved pool. Change `RESERVED_CONCURRENCY` in `lambda_stack.py` ([reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html?trk=87c4c426-cddf-4799-a299-273337552ad8&sc_channel=el)).
 - **Why does the layer provide OpenTelemetry?** The zip ships no `opentelemetry*` package, because a second copy in `/var/task` shadows the layer's and breaks the distro at import. Traces use `AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-instrument` and the X-Ray OTLP (OpenTelemetry Protocol) endpoint with a custom log group header, as in the AWS page above. No account-wide setting changes.
 - **Why is botocore instrumentation off?** Its spans carry the role's temporary access key id; see the `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` row of the [track README](../README.md#which-environment-variables-do-the-stacks-set).
 - **Why is Python 3.13 pinned?** `01-agent/pyproject.toml` requires it and the zip's wheels are built for it. A newer runtime needs a new build.

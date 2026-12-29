@@ -44,9 +44,10 @@ base = outputs("ModelSwapBase")
 token = boto3.client("cognito-idp", region_name=REGION)
 sm = boto3.client("secretsmanager", region_name=REGION)
 user = json.loads(sm.get_secret_value(SecretId=base["TestUserSecret"])["SecretString"])
-user_token = token.initiate_auth(
+user_token = token.admin_initiate_auth(
+    UserPoolId=base["UserPoolId"],
     ClientId=base["CliClientId"],
-    AuthFlow="USER_PASSWORD_AUTH",
+    AuthFlow="ADMIN_USER_PASSWORD_AUTH",
     AuthParameters={"USERNAME": user["username"], "PASSWORD": user["password"]},
 )["AuthenticationResult"]["AccessToken"]
 r = httpx.post(url, json=body, headers={**headers, "Authorization": f"Bearer {user_token}"})

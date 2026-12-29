@@ -38,7 +38,7 @@ bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/bu
 - Destroy order: `03-agentcore`, `02-lambda`, `04-gateway`, `01-base` (`cdk destroy -f` in each folder).
 - Gateway checks: `01-agent/.venv/bin/python 04-aws/scripts/check-gateway.py` (targets, auth, two tool calls) and `scripts/gateway-turns.py <URL> [model]` (MCP tool, Lambda target, `programmatic_tool_caller` through a deployment). Both need the Strands venv, not `04-aws/.venv`.
 - `OTEL_LAYER_ARN` is required by every `cdk` command in `02-lambda`, `destroy` included (`lambda_stack.py` exits without it). Take it from the AWS page linked in `lambda_stack.py`.
-- Offline tests: `(cd 01-agent && .venv/bin/pytest)` from the repo root; live checks (`scripts/cold-start-check.py`, `agentcore-session-check.py`, `check-logs.py`, `../01-agent/tests/live_swap.py --url`) call real AWS and models.
+- Offline tests: `(cd 01-agent && .venv/bin/pytest)` from the repo root, and `04-aws/.venv/bin/python 04-aws/scripts/check-synth.py` (synthesizes 01, 02 and 03 with placeholders, no AWS call, no build: AgentCore role without Identity token actions or duplicates, CLI client without OAuth, agent Lambda with reserved concurrency); live checks (`scripts/cold-start-check.py`, `agentcore-session-check.py`, `check-logs.py`, `../01-agent/tests/live_swap.py --url`) call real AWS and models.
 
 ## Key files
 
@@ -46,7 +46,7 @@ bash 04-aws/scripts/build-lambda-zip.sh [--agentcore]  # zip folder in 04-aws/bu
 - `02-lambda/handler.py`: plain `def handler(event, context)`, answers `{"events": [...]}`; no streaming.
 - `03-agentcore/entrypoint.py` (trusted side), `box_runner.py` (writes `box.toml` + `policy.dw` per request, starts Box), `box_agent.py` (workload inside Box).
 - `scripts/_stack.py` reads stack outputs; the scripts use it instead of hard-coded names. UI outputs are `LambdaUi*` and `AgentCoreUi*` (`Url`, `BucketName`, `DistributionId`).
-- `scripts/users.sh add|delete <email>`: people in the pool, no password. `create-test-user.py` and `get-token.py`: the scripted test user (password).
+- `scripts/users.sh add|delete <email>`: people in the pool, no password. `create-test-user.py` and `get-token.py`: the scripted test user (password, `AdminInitiateAuth` on `CliClient`, so they need IAM credentials).
 - `04-gateway/gateway_stack.py`: Gateway, three MCP-server targets (`MCP_TARGETS`), Lambda target `codecheck` (`tool/handler.py` + the pack's `tools/_syntax.py`, copied to `build/gateway-tool` at synth), Cognito resource server + machine client on the base pool, client secret. Add a tool or server: `04-gateway/README.md`.
 - `gateway/mcp.lambda.json` (Strands `auth` block) and `gateway/mcp.agentcore.json` (`Bearer ${GATEWAY_TOKEN}`, a Box placeholder): the agent's servers file, copied into the zips as `mcp.gateway.json`. Both keep the same `tool_filters.allowed` list; a new target needs a line in both.
 
@@ -68,6 +68,9 @@ Gateway: both set `MCP_GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_SCOPE`. Lambda a
 - `cloud_watch_role=True` on the REST API changes an account-wide API Gateway setting.
 - AgentCore answers CORS preflight with `*`; the CDK construct cannot restrict it.
 - The AgentCore runtime has its own execution role (the "direct deploy execution role" statements, trust policy with `aws:SourceAccount` and `aws:SourceArn`); the CloudFront headers policy is custom (`frame-ancestors 'none'`).
+- The `Runtime` construct adds its own logs, X-Ray, metrics and `GetWorkloadAccessToken*` statements to any execution role. `agentcore_stack.py` binds the code asset early (`bind` is idempotent, so the S3 read grant is in the document) and overrides the policy without the statements whose Sid is in `CONSTRUCT_SIDS`. A grant added after that override is lost: add role statements before it.
+- `CliClient` has `ALLOW_ADMIN_USER_PASSWORD_AUTH` only and `disable_o_auth=True`. Without `o_auth`, CDK enables the code and implicit grants with an `https://example.com` callback. A CLI that needs managed login gets a separate client (README, "How do I turn on the hosted sign-in for a CLI client?").
+- The agent Lambda has reserved concurrency 5 (`RESERVED_CONCURRENCY`), a cost ceiling taken from the account's unreserved pool.
 - Box on the AgentCore runtime:
   - policy paths under HOME are spelled `~/`, so the policy names only the workspace; HOME is never a filesystem grant;
   - Linux needs `read` beside every `write`;
@@ -91,5 +94,5 @@ Gateway: both set `MCP_GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_SCOPE`. Lambda a
 
 ## State
 
-- Deployed to us-east-1 with the current code, gateway included, and checked on 2026-12-28: 401 without a token on both stacks and on the gateway, 403 with a user token on the gateway, `live_swap.py --url` green on both with OpenAI, Anthropic, Nova 2 Lite and gpt-oss-120b, `gateway-turns.py` green on both, `check-logs.py` 0 hits. History across a Lambda cold start and a new AgentCore session, and `shell` inside Box, were last checked on 2026-12-27.
+- Deployed to us-east-1 with the current code, gateway included, and checked on 2026-12-28: `check-synth.py` green, the deployed AgentCore role without `GetWorkloadAccessToken*` or duplicated statements, `CliClient` without OAuth flows and `get-token.py` returning a token, reserved concurrency 5 on the agent Lambda, both UI sites sending CSP `frame-ancestors 'none'`, HSTS, `X-Frame-Options`, `nosniff` and `no-referrer` with no CSP error in headless Chrome, 401 without a token on both stacks and on the gateway, 403 with a user token on the gateway, `live_swap.py --url` green on both with OpenAI, Anthropic, Nova 2 Lite and gpt-oss-120b, `gateway-turns.py` green on both, `check-logs.py` 0 hits. History across a Lambda cold start and a new AgentCore session, and `shell` inside Box, were last checked on 2026-12-27.
 - Not verified: the Lambda `auth` block refreshing an expired token in a warm environment (tokens last one hour), the emailed code arriving and being accepted in a browser, a fresh-account first deploy (`sesOnly`), the 25 s cancel on Lambda, Box cancellation and cleanup, DynamoDB memory on AWS, what `cdk destroy` does to the account-wide API Gateway CloudWatch role.

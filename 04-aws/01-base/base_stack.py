@@ -125,11 +125,16 @@ class BaseStack(Stack):
             client_id=web_client.user_pool_client_id,
             use_cognito_provided_values=True,
         )
-        # The token script signs in with username and password (no browser); no OAuth, no secret.
+        # The scripts sign the test user in with AdminInitiateAuth (ADMIN_USER_PASSWORD_AUTH), which needs IAM
+        # credentials of this account, so the client cannot be used from the internet; the same shape as the
+        # open-source track's ops client (03-open-source/opentofu/auth.tf). OAuth is off: no hosted-UI flow, no
+        # callback URL. The CDK default would turn on code and implicit grants with https://example.com.
+        # https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-authentication-flow-methods.html
         cli_client = pool.add_client(
             "CliClient",
             generate_secret=False,
-            auth_flows=cognito.AuthFlow(user_password=True),
+            auth_flows=cognito.AuthFlow(admin_user_password=True),
+            disable_o_auth=True,
             prevent_user_existence_errors=True,
         )
 

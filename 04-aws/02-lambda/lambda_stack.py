@@ -42,6 +42,8 @@ if not OTEL_LAYER:
 # seconds earlier (TURN_DEADLINE_SECONDS, agent.cancel signal) so the caller gets a `cancelled` result, not a 504.
 TURN_TIMEOUT = Duration.seconds(29)
 TURN_DEADLINE_SECONDS = "25"
+# Reserved concurrency of the agent function (see the Function below and 04-aws/README.md, "What does it cost?").
+RESERVED_CONCURRENCY = 5
 
 
 class LambdaStack(Stack):
@@ -86,6 +88,11 @@ class LambdaStack(Stack):
             code=lambda_.Code.from_asset(str(BUILD)),
             memory_size=1024,
             timeout=TURN_TIMEOUT,
+            # A cost ceiling for a sample: at most RESERVED_CONCURRENCY turns run at once, so one signed-in caller
+            # at the API's 5 requests/s cannot fan out to ~145 parallel model calls (5 rps x 29 s). Lambda throttles the
+            # extra calls and API Gateway answers them with an error. The same number as the open-source broker.
+            # https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html
+            reserved_concurrent_executions=RESERVED_CONCURRENCY,
             log_group=function_logs,
             layers=[
                 lambda_.LayerVersion.from_layer_version_arn(self, "Otel", OTEL_LAYER),
