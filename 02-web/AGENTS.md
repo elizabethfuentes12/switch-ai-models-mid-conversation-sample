@@ -61,6 +61,8 @@ There is no build or lint step for the page. Check changes by loading it in a br
 - Ask first: adding a dependency or external script, widening the CSP, changing the sign-in flow or the token storage.
 - Never: commit keys, tokens, account ids, user pool ids or CloudFront domains into `config.json` or any tracked file; render model text as HTML.
 
+- `demo/record_demo.py --modes ollama` records against a deployment with Ollama (the MicroVM page): `--url` plus `AGENT_TOKEN` (a Cognito access token, stored in `sessionStorage` as if signed in). It waits for real model options, not the select's placeholder.
+
 ## State
 
 - Checked on 2026-12-28: the chat page with real models in the three modes and the compare page against the local server; both pages served by the two deployed UIs. Sign-in was checked against a stub identity provider and, for the MicroVM email code, by script.

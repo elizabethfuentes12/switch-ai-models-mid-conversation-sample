@@ -3,8 +3,10 @@
     uv pip install playwright==1.66.1   # uses the installed Google Chrome (channel="chrome")
     python 02-web/demo/record_demo.py --url http://127.0.0.1:8080 --out images/demo
 
-One GIF per mode, plus `--modes tour` (the three modes one after another and what each one gives the model) and
-`--modes compare` (compare.html runs one prompt on three models). Each mode GIF starts with a conversation already running (one turn, not shown), then shows
+One GIF per mode, plus `--modes tour` (the three modes one after another and what each one gives the model),
+`--modes compare` (compare.html runs one prompt on three models) and `--modes ollama` (GPT-6 Luna, then Qwen3 in
+Ollama; needs a deployment with Ollama, such as the MicroVM page, with `--url` and `AGENT_TOKEN`, a Cognito access
+token the page stores as if you had signed in). Each mode GIF starts with a conversation already running (one turn, not shown), then shows
 two turns on two other models: the switch divider, the answer from the shared context, and the
 per-model token and cost totals. Waiting for a model is sped up so each GIF stays short; typing and
 the finished answer play at normal speed. GIFs follow the usual README guidance: one window, about
@@ -16,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import os
 import subprocess
 import tempfile
 import time
@@ -55,6 +59,12 @@ SCENES = {
             "Our biggest invoice batch takes 20 minutes. Will it fit in one invocation?",
         ),
     ],
+    # Recorded on a deployment with Ollama (the MicroVM page): a hosted model starts, open weights finish.
+    "ollama": [
+        ("openai/gpt-6-luna", "I'm Eli, building an invoice-stats API in Python."),
+        ("openai/gpt-6-luna", f"Is this helper OK?\n```python\n{BROKEN}```"),
+        ("ollama/qwen3:4b", "In one line: what was wrong with my helper?"),
+    ],
     "sdk": [
         (
             "bedrock/us.amazon.nova-2-lite-v1:0",
@@ -72,6 +82,23 @@ SCENES = {
 # compare.html: one prompt that needs the pack's tool, on three low-cost models from three providers.
 COMPARE_MODELS = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "bedrock/us.amazon.nova-2-lite-v1:0"]
 COMPARE_PROMPT = "Is this valid Python? If not, what is the error?  def total(xs) return sum(xs)"
+
+
+# The select shows a placeholder ("Loading the models...") until the list arrives; real options have a spec.
+MODELS_LOADED = "() => [...document.querySelectorAll('#model option')].some((o) => o.value.includes('/'))"
+
+
+async def new_context(browser, **kwargs):
+    """A browser context; with AGENT_TOKEN set, the page starts signed in (the key client.js reads)."""
+    context = await browser.new_context(**kwargs)
+    token = os.environ.get("AGENT_TOKEN")
+    if token:
+        auth = json.dumps({"token": token})
+        await context.add_init_script(
+            f"if (!sessionStorage.getItem('model-swap-auth')) sessionStorage.setItem('model-swap-auth', "
+            f"JSON.stringify(Object.assign({auth}, {{expires: Date.now() + 3300000}})))"
+        )
+    return context
 
 
 async def turn(page: Page, spec: str, prompt: str, typing_ms: int) -> tuple[float, float]:
@@ -95,14 +122,14 @@ async def record(url: str, mode: str, workdir: Path) -> tuple[Path, list[tuple[f
     """Run the scene; return the raw video and its segments as (start, end, speed) in video seconds."""
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="chrome")
-        context = await browser.new_context(
-            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        context = await new_context(
+            browser, viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
         )
         page = await context.new_page()
         t0 = time.monotonic()
         await page.goto(url)
-        await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
-        await page.select_option("#mode", mode)
+        await page.wait_for_function(MODELS_LOADED, timeout=120_000)
+        await page.select_option("#mode", "toolbox" if mode == "ollama" else mode)
         warm, *shown = SCENES[mode]
         await turn(page, *warm, typing_ms=0)
         segments, start = [], time.monotonic() - t0
@@ -124,13 +151,13 @@ async def record_tour(url: str, workdir: Path) -> tuple[Path, list[tuple[float, 
     """The three modes one after another: what the side panel lists as the model's tools and skills."""
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="chrome")
-        context = await browser.new_context(
-            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        context = await new_context(
+            browser, viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
         )
         page = await context.new_page()
         t0 = time.monotonic()
         await page.goto(url)
-        await page.wait_for_function("() => document.querySelectorAll('#model option').length > 0")
+        await page.wait_for_function(MODELS_LOADED, timeout=120_000)
         await page.wait_for_function(
             "() => document.querySelectorAll('#tools li').length > 0", timeout=60_000
         )
@@ -156,8 +183,8 @@ async def record_compare(url: str, workdir: Path) -> tuple[Path, list[tuple[floa
     """compare.html: pick three models, run one prompt on each, then scroll through the results."""
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="chrome")
-        context = await browser.new_context(
-            viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
+        context = await new_context(
+            browser, viewport=VIEWPORT, record_video_dir=str(workdir), record_video_size=VIEWPORT
         )
         page = await context.new_page()
         t0 = time.monotonic()
