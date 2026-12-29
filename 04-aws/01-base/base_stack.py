@@ -25,15 +25,26 @@ class BaseStack(Stack):
 
         # ---- UI hosts: per compute stack, a private bucket that only CloudFront can read (origin access control) ----
         # Stricter than the managed SecurityHeadersPolicy (which sends X-Frame-Options SAMEORIGIN and a
-        # strict-origin-when-cross-origin referrer): frames are denied, no referrer is sent, and the CSP header
-        # carries frame-ancestors, which the page's <meta> CSP cannot
+        # strict-origin-when-cross-origin referrer): frames are denied, no referrer is sent, and the CSP header is
+        # the pages' <meta> CSP plus frame-ancestors, which a <meta> CSP cannot carry
         # (https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors).
+        # Same policy as the MicroVM site (03-open-source/opentofu/web.tf, local.page_csp).
+        page_csp = (
+            "default-src 'none'; "
+            "script-src 'self'; "
+            "style-src 'self'; "
+            "img-src 'self' data:; "
+            "connect-src 'self' https://*.amazonaws.com https://*.amazoncognito.com; "
+            "base-uri 'none'; "
+            "form-action 'none'; "
+            "frame-ancestors 'none'"
+        )
         headers = cloudfront.ResponseHeadersPolicy(
             self,
             "SecurityHeaders",
             security_headers_behavior=cloudfront.ResponseSecurityHeadersBehavior(
                 content_security_policy=cloudfront.ResponseHeadersContentSecurityPolicy(
-                    content_security_policy="frame-ancestors 'none'", override=True
+                    content_security_policy=page_csp, override=True
                 ),
                 strict_transport_security=cloudfront.ResponseHeadersStrictTransportSecurity(
                     access_control_max_age=Duration.days(365), include_subdomains=True, override=True
